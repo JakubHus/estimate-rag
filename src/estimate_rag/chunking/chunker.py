@@ -1,0 +1,154 @@
+"""Dzielenie sparsowanych wycen na chunki gotowe do indeksowania.
+
+Z jednej wyceny powstają trzy rodzaje chunków:
+
+* overview - opis procesu z arkusza One-pager,
+* step - jeden krok tabeli wyceny z godzinami i komentarzem,
+* summary - suma godzin i podział na fazy.
+
+Każdy chunk zna swoje źródło (plik, arkusz, wiersz), żeby odpowiedź asystenta
+mogła je zacytować.
+"""
+
+import uuid
+from dataclasses import dataclass
+
+from estimate_rag.ingestion.excel_parser import ONE_PAGER_FIELDS
+from estimate_rag.languages import Language
+from estimate_rag.models import Chunk, ChunkType, Estimate, EstimateStep
+
+
+@dataclass(frozen=True)
+class TextLabels:
+    """Etykiety użyte w tekście chunków (w języku wyceny)."""
+
+    process: str
+    phase: str
+    step: str
+    hours: str
+    base: str
+    extra: str
+    comment: str
+    summary: str
+    total: str
+    by_phase: str
+
+
+LABELS: dict[Language, TextLabels] = {
+    Language.PL: TextLabels(
+        process="Wycena procesu",
+        phase="Faza",
+        step="Krok",
+        hours="Godziny",
+        base="bazowe",
+        extra="dodatkowe",
+        comment="Komentarz",
+        summary="Podsumowanie wyceny",
+        total="Łącznie godzin",
+        by_phase="Godziny wg faz",
+    ),
+    Language.ENG: TextLabels(
+        process="Estimate of process",
+        phase="Phase",
+        step="Step",
+        hours="Hours",
+        base="base",
+        extra="extra",
+        comment="Comment",
+        summary="Estimate summary",
+        total="Total hours",
+        by_phase="Hours by phase",
+    ),
+}
+
+
+def make_chunk_id(source_file: str, chunk_type: ChunkType, key: str) -> str:
+    """Tworzy deterministyczny UUID chunka (to samo wejście daje ten sam wynik)."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"{source_file}|{chunk_type}|{key}"))
+
+
+def build_overview_chunk(estimate: Estimate) -> Chunk:
+    """Buduje chunk z opisem procesu na podstawie arkusza One-pager."""
+    labels = LABELS[estimate.language]
+    one_pager = estimate.one_pager
+    lines = [f"{labels.process}: {one_pager.process_name}"]
+    for field, spec in ONE_PAGER_FIELDS.items():
+        value = getattr(one_pager, field)
+        if field != "process_name" and value:
+            lines.append(f"{spec.label(estimate.language)}: {value}")
+    return Chunk(
+        chunk_id=make_chunk_id(estimate.source_file, ChunkType.OVERVIEW, "overview"),
+        chunk_type=ChunkType.OVERVIEW,
+        text="\n".join(lines),
+        source_file=estimate.source_file,
+        sheet=estimate.one_pager_sheet,
+        row=None,
+        client=one_pager.client,
+        process_name=one_pager.process_name,
+        language=estimate.language,
+    )
+
+
+def build_step_chunk(estimate: Estimate, step: EstimateStep) -> Chunk:
+    """Buduje chunk z jednym krokiem wyceny (nazwa, faza, godziny, komentarz)."""
+    labels = LABELS[estimate.language]
+    one_pager = estimate.one_pager
+    text = (
+        f"{labels.process}: {one_pager.process_name} ({one_pager.client})\n"
+        f"{labels.phase}: {step.phase}\n"
+        f"{labels.step} {step.number}: {step.name}\n"
+        f"{labels.hours}: {step.total_hours:g} "
+        f"({labels.base} {step.base_hours:g}, {labels.extra} {step.extra_hours:g})"
+    )
+    if step.comment:
+        text += f"\n{labels.comment}: {step.comment}"
+    return Chunk(
+        chunk_id=make_chunk_id(estimate.source_file, ChunkType.STEP, str(step.row)),
+        chunk_type=ChunkType.STEP,
+        text=text,
+        source_file=estimate.source_file,
+        sheet=estimate.estimate_sheet,
+        row=step.row,
+        client=one_pager.client,
+        process_name=one_pager.process_name,
+        language=estimate.language,
+        hours=step.total_hours,
+    )
+
+
+def build_summary_chunk(estimate: Estimate) -> Chunk:
+    """Buduje chunk z sumą godzin i podziałem na fazy."""
+    labels = LABELS[estimate.language]
+    one_pager = estimate.one_pager
+    hours_by_phase: dict[str, float] = {}
+    for step in estimate.steps:
+        hours_by_phase[step.phase] = (
+            hours_by_phase.get(step.phase, 0) + step.total_hours
+        )
+    phases = "; ".join(f"{phase}: {hours:g}" for phase, hours in hours_by_phase.items())
+    text = (
+        f"{labels.summary}: {one_pager.process_name} ({one_pager.client})\n"
+        f"{labels.total}: {estimate.total_hours:g}\n"
+        f"{labels.by_phase}: {phases}"
+    )
+    return Chunk(
+        chunk_id=make_chunk_id(estimate.source_file, ChunkType.SUMMARY, "summary"),
+        chunk_type=ChunkType.SUMMARY,
+        text=text,
+        source_file=estimate.source_file,
+        sheet=estimate.estimate_sheet,
+        row=None,
+        client=one_pager.client,
+        process_name=one_pager.process_name,
+        language=estimate.language,
+        hours=estimate.total_hours,
+    )
+
+
+def chunk_estimate(estimate: Estimate) -> list[Chunk]:
+    """Dzieli jedną wycenę na chunki: opis, kroki i podsumowanie."""
+    return [
+        build_overview_chunk(estimate),
+        *(build_step_chunk(estimate, step) for step in estimate.steps),
+        build_summary_chunk(estimate),
+    ]

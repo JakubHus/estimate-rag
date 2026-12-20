@@ -1,5 +1,7 @@
 """Modele danych: sparsowana wycena wraz z lokalizacją źródła w pliku Excel."""
 
+from enum import StrEnum
+
 from pydantic import BaseModel, ConfigDict
 
 from estimate_rag.languages import Language
@@ -51,3 +53,28 @@ class Estimate(BaseModel):
     one_pager: OnePager
     steps: list[EstimateStep]
     total_hours: float
+
+
+class ChunkType(StrEnum):
+    """Rodzaj fragmentu wyceny przygotowanego do indeksowania."""
+
+    OVERVIEW = "overview"
+    STEP = "step"
+    SUMMARY = "summary"
+
+
+class Chunk(BaseModel):
+    """Fragment tekstu z metadanymi źródła, gotowy do zamiany na wektor."""
+
+    model_config = ConfigDict(frozen=True)
+
+    chunk_id: str
+    chunk_type: ChunkType
+    text: str
+    source_file: str
+    sheet: str
+    row: int | None
+    client: str
+    process_name: str
+    language: Language
+    hours: float | None = None
