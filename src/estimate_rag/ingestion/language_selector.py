@@ -28,6 +28,13 @@ SHEET_TYPES: dict[str, dict[Language, str]] = {
 }
 IGNORED_SHEETS = frozenset({"jira_admin"})
 
+# Characters in an empty template per language and sheet type. Measured on blank
+# copies of the workbook. Must be re-measured when the template changes.
+TEMPLATE_BASELINE: dict[Language, dict[str, int]] = {
+    Language.PL: {"one_pager": 385, "estimate": 2805},
+    Language.ENG: {"one_pager": 386, "estimate": 2778},
+}
+
 AvailableSheets = dict[Language, dict[str, str]]
 
 
@@ -54,6 +61,11 @@ def count_sheet_characters(worksheet: Worksheet) -> int:
         for value in row
         if value is not None and (text := str(value).strip())
     )
+
+
+def count_filled_characters(worksheet: Worksheet, baseline: int) -> int:
+    """Liczy znaki wpisane ponad szablon (znaki arkusza minus znaki pustego szablonu)."""
+    return max(0, count_sheet_characters(worksheet) - baseline)
 
 
 def find_available_sheets(sheet_titles: list[str]) -> AvailableSheets:
@@ -109,7 +121,10 @@ def select_language_sheets(file_path: str | Path) -> SheetSelection:
         available = find_available_sheets(titles)
         scores = {
             language: sum(
-                count_sheet_characters(workbook[title]) for title in sheets.values()
+                count_filled_characters(
+                    workbook[title], TEMPLATE_BASELINE[language][sheet_type]
+                )
+                for sheet_type, title in sheets.items()
             )
             for language, sheets in available.items()
         }
