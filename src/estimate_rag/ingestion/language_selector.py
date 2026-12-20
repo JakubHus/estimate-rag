@@ -12,7 +12,6 @@ Reguły wyboru, w kolejności:
 """
 
 import argparse
-
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -64,7 +63,7 @@ def count_sheet_characters(worksheet: Worksheet) -> int:
 
 
 def count_filled_characters(worksheet: Worksheet, baseline: int) -> int:
-    """Liczy znaki wpisane ponad szablon (znaki arkusza minus znaki pustego szablonu)."""
+    """Liczy znaki arkusza minus znaki pustego szablonu."""
     return max(0, count_sheet_characters(worksheet) - baseline)
 
 
