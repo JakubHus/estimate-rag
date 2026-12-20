@@ -5,6 +5,7 @@ kroku, żeby odpowiedzi asystenta mogły wskazywać źródło informacji.
 Wartości czytamy z cache Excela, czyli wyniki formuł.
 """
 
+import argparse
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,6 +15,7 @@ from openpyxl import load_workbook
 from openpyxl.cell.cell import Cell
 from openpyxl.worksheet.worksheet import Worksheet
 
+from estimate_rag.config import get_settings
 from estimate_rag.ingestion.language_selector import select_language_sheets
 from estimate_rag.languages import Language
 from estimate_rag.models import Estimate, EstimateStep, OnePager
@@ -167,3 +169,47 @@ def parse_workbook(file_path: str | Path) -> Estimate:
         steps=steps,
         total_hours=total_hours,
     )
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Parsuje wszystkie wyceny z katalogu i zapisuje je jako pliki JSON."""
+    settings = get_settings()
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--input-dir",
+        type=Path,
+        default=settings.raw_dir,
+        help="katalog z plikami Excel (domyślnie data/raw)",
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=settings.processed_dir,
+        help="katalog na pliki JSON (domyślnie data/processed)",
+    )
+    args = parser.parse_args(argv)
+
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    paths = sorted(
+        p for p in args.input_dir.glob("*.xls[xm]") if not p.name.startswith("~$")
+    )
+    parsed = skipped = 0
+    for path in paths:
+        try:
+            estimate = parse_workbook(path)
+        except ValueError as error:
+            print(f"POMINIĘTO: {error}")
+            skipped += 1
+            continue
+        target = args.output_dir / f"{path.stem}.json"
+        target.write_text(estimate.model_dump_json(indent=2), encoding="utf-8")
+        print(
+            f"OK: {path.name} -> {target.name} "
+            f"(kroków: {len(estimate.steps)}, godzin: {estimate.total_hours:g})"
+        )
+        parsed += 1
+    print(f"Gotowe: sparsowano {parsed}, pominięto {skipped}.")
+
+
+if __name__ == "__main__":
+    main()
