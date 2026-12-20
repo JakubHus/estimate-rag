@@ -1,0 +1,34 @@
+"""Ustawienia aplikacji wczytane ze zmiennych środowiskowych lub pliku .env."""
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Konfiguracja typowana ze zmiennych środowiskowych lub pliku .env."""
+
+    model_config = SettingsConfigDict(
+        env_file="./.env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    data_dir: Path = Path("data")
+
+    @property
+    def raw_dir(self) -> Path:
+        """Katalog z plikami Excel."""
+        return self.data_dir / "raw"
+
+    @property
+    def processed_dir(self) -> Path:
+        """Katalog z przetworzonymi wycenami i fragmentami tekstu (JSON)."""
+        return self.data_dir / "processed"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Zwraca ustawienia z cache, żeby środowisko było czytane tylko raz."""
+    return Settings()
