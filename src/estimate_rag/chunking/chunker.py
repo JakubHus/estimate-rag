@@ -10,9 +10,12 @@ Każdy chunk zna swoje źródło (plik, arkusz, wiersz), żeby odpowiedź asyste
 mogła je zacytować.
 """
 
+import argparse
 import uuid
 from dataclasses import dataclass
+from pathlib import Path
 
+from estimate_rag.config import get_settings
 from estimate_rag.ingestion.excel_parser import ONE_PAGER_FIELDS
 from estimate_rag.languages import Language
 from estimate_rag.models import Chunk, ChunkType, Estimate, EstimateStep
@@ -152,3 +155,37 @@ def chunk_estimate(estimate: Estimate) -> list[Chunk]:
         *(build_step_chunk(estimate, step) for step in estimate.steps),
         build_summary_chunk(estimate),
     ]
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Dzieli sparsowane wyceny (JSON) na chunki i zapisuje je do pliku JSONL."""
+    settings = get_settings()
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--input-dir",
+        type=Path,
+        default=settings.processed_dir,
+        help="katalog z plikami JSON z parse-estimates (domyślnie data/processed)",
+    )
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=settings.processed_dir / "chunks.jsonl",
+        help="plik wynikowy JSONL, jeden chunk w linii",
+    )
+    args = parser.parse_args(argv)
+
+    chunks: list[Chunk] = []
+    for path in sorted(args.input_dir.glob("*.json")):
+        estimate = Estimate.model_validate_json(path.read_text(encoding="utf-8"))
+        chunks.extend(chunk_estimate(estimate))
+
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    with args.output.open("w", encoding="utf-8") as file:
+        for chunk in chunks:
+            file.write(chunk.model_dump_json() + "\n")
+    print(f"Zapisano {len(chunks)} chunków do {args.output}")
+
+
+if __name__ == "__main__":
+    main()
