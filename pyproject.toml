@@ -7,7 +7,9 @@ authors = [
     { name = "JakubHus", email = "185502492+JakubHus@users.noreply.github.com" }
 ]
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "pydantic-settings>=2.16.4",
+]
 
 [project.scripts]
 estimate-rag = "estimate_rag:main"
