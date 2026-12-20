@@ -11,6 +11,10 @@ Reguły wyboru, w kolejności:
 5. Nadal remis -> wybieramy polski (żeby wynik był deterministyczny).
 """
 
+from dataclasses import dataclass
+from pathlib import Path
+
+from openpyxl import load_workbook
 from openpyxl.worksheet.worksheet import Worksheet
 
 from estimate_rag.languages import Language
@@ -22,6 +26,16 @@ SHEET_TYPES: dict[str, dict[Language, str]] = {
 IGNORED_SHEETS = frozenset({"jira_admin"})
 
 AvailableSheets = dict[Language, dict[str, str]]
+
+
+@dataclass(frozen=True)
+class SheetSelection:
+    """Wynik wyboru wersji językowej dla jednego arkusza."""
+
+    language: Language | None
+    sheet_names: tuple[str, ...]
+    scores: dict[Language, int]
+    reason: str
 
 
 def normalize_sheet_name(name: str) -> str:
@@ -49,3 +63,71 @@ def find_available_sheets(sheet_titles: list[str]) -> AvailableSheets:
             if actual and normalize_sheet_name(actual) not in IGNORED_SHEETS:
                 available[language][sheet_type] = actual
     return available
+
+
+def choose_language(
+    available: AvailableSheets, scores: dict[Language, int]
+) -> tuple[Language, str]:
+    """Wybiera jeden język, gdy przynajmniej jeden ma standardowe arkusze."""
+    present = [language for language in Language if available[language]]
+    if len(present) == 1:
+        return present[0], f"Standardowe arkusze ma tylko wersja {present[0]}."
+
+    types_anywhere = {t for sheets in available.values() for t in sheets}
+    coverage = {
+        language: len(types_anywhere & set(available[language]))
+        for language in Language
+    }
+    best = max(coverage.values())
+    leaders = [language for language in Language if coverage[language] == best]
+    if len(leaders) == 1:
+        return leaders[0], (
+            f"{leaders[0]} pokrywa wiecej typow arkuszy: "
+            f"PL={coverage[Language.PL]}, ENG={coverage[Language.ENG]}."
+        )
+
+    best_score = max(scores[language] for language in leaders)
+    top = [language for language in leaders if scores[language] == best_score]
+    if len(top) == 1:
+        return top[0], (
+            f"Rowne pokrycie; wersja {top[0]} ma wiecej znakow: "
+            f"PL={scores[Language.PL]}, ENG={scores[Language.ENG]}."
+        )
+    return top[
+        0
+    ], f"Pokrycie i liczba znakow są równe, wiec wybrano domyslnie {top[0]}."
+
+
+def select_language_sheets(file_path: str | Path) -> SheetSelection:
+    """Decyduje, które arkusze pliku ``file_path`` mają być analizowane."""
+    workbook = load_workbook(Path(file_path), read_only=True, data_only=True)
+    try:
+        titles = [ws.title for ws in workbook.worksheets]
+        available = find_available_sheets(titles)
+        scores = {
+            language: sum(
+                count_sheet_characters(workbook[title]) for title in sheets.values()
+            )
+            for language, sheets in available.items()
+        }
+
+        if not any(available.values()):
+            fallback = tuple(
+                t for t in titles if normalize_sheet_name(t) not in IGNORED_SHEETS
+            )
+            if not fallback:
+                raise ValueError(f"Brak arkuszy do analizy pliku {file_path}")
+            return SheetSelection(
+                None,
+                fallback,
+                scores,
+                "Brak standardowych arkuszy, więc uzyto wszystkich poza ignorowanymi.",
+            )
+
+        language, reason = choose_language(available, scores)
+        ordered = tuple(
+            available[language][t] for t in SHEET_TYPES if t in available[language]
+        )
+        return SheetSelection(language, ordered, scores, reason)
+    finally:
+        workbook.close()
