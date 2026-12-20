@@ -8,11 +8,13 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
+    "openpyxl>=3.1.5",
     "pydantic-settings>=2.16.4",
 ]
 
 [project.scripts]
 estimate-rag = "estimate_rag:main"
+select-language = "estimate_rag.ingestion.language_selector:main"
 
 [build-system]
 requires = ["uv_build>=0.12.10,<0.13.0"]
