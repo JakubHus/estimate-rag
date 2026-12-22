@@ -3,6 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -15,6 +16,9 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    llm_base_url: str = ""
+    llm_api_key: SecretStr = SecretStr("")
+    llm_embedding_model: str = ""
     data_dir: Path = Path("data")
 
     @property
