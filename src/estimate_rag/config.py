@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     llm_base_url: str = ""
     llm_api_key: SecretStr = SecretStr("")
     llm_embedding_model: str = ""
+    qdrant_url: str = ""
+    qdrant_collection: str = "estimates"
     data_dir: Path = Path("data")
 
     @property
@@ -30,6 +32,11 @@ class Settings(BaseSettings):
     def processed_dir(self) -> Path:
         """Katalog z przetworzonymi wycenami i fragmentami tekstu (JSON)."""
         return self.data_dir / "processed"
+
+    @property
+    def qdrant_dir(self) -> Path:
+        """Katalog lokalnej bazy Qdrant (używany, gdy nie podano QDRANT_URL)."""
+        return self.data_dir / "qdrant"
 
 
 @lru_cache
