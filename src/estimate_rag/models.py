@@ -78,3 +78,9 @@ class Chunk(BaseModel):
     process_name: str
     language: Language
     hours: float | None = None
+
+
+class EmbeddedChunk(Chunk):
+    """Chunk razem z wektorem jego tekstu."""
+
+    vector: list[float]
