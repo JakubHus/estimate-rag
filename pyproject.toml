@@ -11,6 +11,7 @@ dependencies = [
     "openai>=3.74.1",
     "openpyxl>=3.1.5",
     "pydantic-settings>=2.16.4",
+    "qdrant-client>=1.21.0",
 ]
 
 [project.scripts]
@@ -19,6 +20,7 @@ select-language = "estimate_rag.ingestion.language_selector:main"
 parse-estimates = "estimate_rag.ingestion.excel_parser:main"
 chunk-estimates = "estimate_rag.chunking.chunker:main"
 embed-chunks = "estimate_rag.embeddings.embed_chunks:main"
+index-chunks = "estimate_rag.vectorstore.index_chunks:main"
 
 [build-system]
 requires = ["uv_build>=0.12.10,<0.13.0"]
