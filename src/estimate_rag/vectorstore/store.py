@@ -3,7 +3,15 @@
 from collections.abc import Sequence
 
 from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, PointStruct, VectorParams
+from qdrant_client.models import (
+    Distance,
+    FieldCondition,
+    Filter,
+    MatchValue,
+    PointStruct,
+    ScoredPoint,
+    VectorParams,
+)
 
 from estimate_rag.config import Settings
 from estimate_rag.models import EmbeddedChunk
@@ -54,3 +62,26 @@ def upsert_chunks(
             for chunk in chunks[start : start + batch_size]
         ]
         client.upsert(collection_name=collection, points=points)
+
+
+def search_chunks(
+    client: QdrantClient,
+    collection: str,
+    vector: Sequence[float],
+    *,
+    limit: int = 5,
+    filters: dict[str, str] | None = None,
+) -> list[ScoredPoint]:
+    """Zwraca chunki najbliższe wektorowi; filters to dokładne dopasowania pól."""
+    conditions = [
+        FieldCondition(key=key, match=MatchValue(value=value))
+        for key, value in (filters or {}).items()
+    ]
+    response = client.query_points(
+        collection_name=collection,
+        query=list(vector),
+        query_filter=Filter(must=conditions) if conditions else None,
+        limit=limit,
+        with_payload=True,
+    )
+    return response.points

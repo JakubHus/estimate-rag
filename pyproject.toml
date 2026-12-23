@@ -21,6 +21,7 @@ parse-estimates = "estimate_rag.ingestion.excel_parser:main"
 chunk-estimates = "estimate_rag.chunking.chunker:main"
 embed-chunks = "estimate_rag.embeddings.embed_chunks:main"
 index-chunks = "estimate_rag.vectorstore.index_chunks:main"
+search-estimates = "estimate_rag.vectorstore.search_estimates:main"
 
 [build-system]
 requires = ["uv_build>=0.12.10,<0.13.0"]
