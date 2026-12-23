@@ -64,6 +64,18 @@ def upsert_chunks(
         client.upsert(collection_name=collection, points=points)
 
 
+def _to_filter(filters: dict[str, str] | None) -> Filter | None:
+    """Zamienia słownik pole -> wartość na filtr Qdrant (wszystkie warunki naraz)."""
+    if not filters:
+        return None
+    return Filter(
+        must=[
+            FieldCondition(key=key, match=MatchValue(value=value))
+            for key, value in filters.items()
+        ]
+    )
+
+
 def search_chunks(
     client: QdrantClient,
     collection: str,
@@ -72,15 +84,10 @@ def search_chunks(
     limit: int = 5,
     filters: dict[str, str] | None = None,
 ) -> list[ScoredPoint]:
-    """Zwraca chunki najbliższe wektorowi; filters to dokładne dopasowania pól."""
-    conditions = [
-        FieldCondition(key=key, match=MatchValue(value=value))
-        for key, value in (filters or {}).items()
-    ]
+    """Zwraca chunki najbliższe wektorowi, a filters to dokładne dopasowania pól."""
     response = client.query_points(
         collection_name=collection,
         query=list(vector),
-        query_filter=Filter(must=conditions) if conditions else None,
         limit=limit,
         with_payload=True,
     )
