@@ -7,7 +7,9 @@ from qdrant_client.models import (
     Distance,
     FieldCondition,
     Filter,
+    MatchAny,
     MatchValue,
+    PointGroup,
     PointStruct,
     ScoredPoint,
     VectorParams,
@@ -92,3 +94,51 @@ def search_chunks(
         with_payload=True,
     )
     return response.points
+
+
+def search_chunk_groups(
+    client: QdrantClient,
+    collection: str,
+    vector: Sequence[float],
+    *,
+    limit: int = 5,
+    per_group: int = 2,
+    filters: dict[str, str] | None = None,
+) -> list[PointGroup]:
+    """Zwraca najbliższe wyceny: grupy chunków z jednego pliku, najlepsze pierwsze."""
+    response = client.query_points_groups(
+        collection_name=collection,
+        query=list(vector),
+        group_by="source_file",
+        query_filter=_to_filter(filters),
+        limit=limit,
+        group_size=per_group,
+        with_payload=True,
+    )
+    return response.groups
+
+
+def get_total_hours(
+    client: QdrantClient, collection: str, source_files: Sequence[str]
+) -> dict[str, float]:
+    """Zwraca sumę godzin każdej wyceny, odczytaną z jej chunka podsumowania."""
+    if not source_files:
+        return {}
+    records, _ = client.scroll(
+        collection_name=collection,
+        scroll_filter=Filter(
+            must=[
+                FieldCondition(key="chunk_type", match=MatchValue(value="summary")),
+                FieldCondition(
+                    key="source_file", match=MatchAny(any=list(source_files))
+                ),
+            ]
+        ),
+        limit=len(source_files),
+        with_payload=True,
+    )
+    return {
+        record.payload["source_file"]: record.payload["hours"]
+        for record in records
+        if record.payload
+    }
