@@ -7,7 +7,9 @@ from qdrant_client.models import (
     Distance,
     FieldCondition,
     Filter,
+    MatchAny,
     MatchValue,
+    PointGroup,
     PointStruct,
     ScoredPoint,
     VectorParams,
@@ -64,6 +66,18 @@ def upsert_chunks(
         client.upsert(collection_name=collection, points=points)
 
 
+def _to_filter(filters: dict[str, str] | None) -> Filter | None:
+    """Zamienia słownik pole -> wartość na filtr Qdrant (wszystkie warunki naraz)."""
+    if not filters:
+        return None
+    return Filter(
+        must=[
+            FieldCondition(key=key, match=MatchValue(value=value))
+            for key, value in filters.items()
+        ]
+    )
+
+
 def search_chunks(
     client: QdrantClient,
     collection: str,
@@ -72,16 +86,59 @@ def search_chunks(
     limit: int = 5,
     filters: dict[str, str] | None = None,
 ) -> list[ScoredPoint]:
-    """Zwraca chunki najbliższe wektorowi; filters to dokładne dopasowania pól."""
-    conditions = [
-        FieldCondition(key=key, match=MatchValue(value=value))
-        for key, value in (filters or {}).items()
-    ]
+    """Zwraca chunki najbliższe wektorowi, a filters to dokładne dopasowania pól."""
     response = client.query_points(
         collection_name=collection,
         query=list(vector),
-        query_filter=Filter(must=conditions) if conditions else None,
         limit=limit,
         with_payload=True,
     )
     return response.points
+
+
+def search_chunk_groups(
+    client: QdrantClient,
+    collection: str,
+    vector: Sequence[float],
+    *,
+    limit: int = 5,
+    per_group: int = 2,
+    filters: dict[str, str] | None = None,
+) -> list[PointGroup]:
+    """Zwraca najbliższe wyceny: grupy chunków z jednego pliku, najlepsze pierwsze."""
+    response = client.query_points_groups(
+        collection_name=collection,
+        query=list(vector),
+        group_by="source_file",
+        query_filter=_to_filter(filters),
+        limit=limit,
+        group_size=per_group,
+        with_payload=True,
+    )
+    return response.groups
+
+
+def get_total_hours(
+    client: QdrantClient, collection: str, source_files: Sequence[str]
+) -> dict[str, float]:
+    """Zwraca sumę godzin każdej wyceny, odczytaną z jej chunka podsumowania."""
+    if not source_files:
+        return {}
+    records, _ = client.scroll(
+        collection_name=collection,
+        scroll_filter=Filter(
+            must=[
+                FieldCondition(key="chunk_type", match=MatchValue(value="summary")),
+                FieldCondition(
+                    key="source_file", match=MatchAny(any=list(source_files))
+                ),
+            ]
+        ),
+        limit=len(source_files),
+        with_payload=True,
+    )
+    return {
+        record.payload["source_file"]: record.payload["hours"]
+        for record in records
+        if record.payload
+    }
