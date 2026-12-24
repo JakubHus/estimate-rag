@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     llm_base_url: str = ""
     llm_api_key: SecretStr = SecretStr("")
     llm_embedding_model: str = ""
+    llm_chat_model: str = ""
     qdrant_url: str = ""
     qdrant_collection: str = "estimates"
     data_dir: Path = Path("data")

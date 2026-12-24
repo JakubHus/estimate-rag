@@ -1,0 +1,127 @@
+"""Odpowiadanie na pytania o wyceny na podstawie fragmentów z bazy Qdrant."""
+
+from collections.abc import Sequence
+
+from openai import OpenAI
+from pydantic import BaseModel
+from qdrant_client import QdrantClient
+from qdrant_client.models import PointGroup
+
+from estimate_rag.config import Settings
+from estimate_rag.embeddings.client import embed_texts
+from estimate_rag.vectorstore.store import get_total_hours, search_chunk_groups
+
+SYSTEM_PROMPT = """\
+Jesteś asystentem, który pomaga pracownikom przygotowywać wyceny projektów \
+automatyzacji. Odpowiadasz wyłącznie na podstawie fragmentów wycen z sekcji \
+KONTEKST. Zasady:
+- Jeśli kontekst nie wystarcza do odpowiedzi, napisz o tym wprost i nie zgaduj.
+- Powołuj się na źródła w nawiasach kwadratowych, np. [1] albo [2].
+- Podając liczby godzin, wskazuj, z której wyceny pochodzą. Nie wymyślaj liczb.
+- Szacunek godzin przedstaw jako przedział wynikający z podobnych wycen \
+i zaznacz, że to orientacyjne porównanie, a nie wycena.
+- Odpowiadaj po polsku, zwięźle i konkretnie.
+"""
+
+
+class Source(BaseModel):
+    """Wycena, z której pochodzą fragmenty użyte w odpowiedzi."""
+
+    index: int
+    client: str
+    process_name: str
+    source_file: str
+    total_hours: float | None
+    locations: list[str]
+
+
+class Answer(BaseModel):
+    """Odpowiedź modelu wraz ze źródłami, na których się opiera."""
+
+    text: str
+    sources: list[Source]
+
+
+def strip_header(text: str) -> str:
+    """Usuwa pierwszą linię chunka (nagłówek procesu powtarzany w każdym chunku)."""
+    return " ".join(text.split("\n", 1)[-1].split())
+
+
+def build_sources(
+    groups: Sequence[PointGroup], totals: dict[str, float]
+) -> list[Source]:
+    """Zamienia grupy trafień na ponumerowane źródła."""
+    sources: list[Source] = []
+    for index, group in enumerate(groups, 1):
+        first = group.hits[0].payload or {}
+        locations = []
+        for hit in group.hits:
+            payload = hit.payload or {}
+            place = f"arkusz {payload['sheet']}"
+            if payload.get("row") is not None:
+                place += f", wiersz {payload['row']}"
+            locations.append(place)
+        sources.append(
+            Source(
+                index=index,
+                client=first["client"],
+                process_name=first["process_name"],
+                source_file=str(group.id),
+                total_hours=totals.get(str(group.id)),
+                locations=locations,
+            )
+        )
+    return sources
+
+
+def build_context(groups: Sequence[PointGroup], sources: Sequence[Source]) -> str:
+    """Składa tekst kontekstu: dla każdej wyceny nagłówek i jej najlepsze fragmenty."""
+    blocks = []
+    for group, source in zip(groups, sources, strict=True):
+        hours = f"{source.total_hours:g}" if source.total_hours is not None else "brak"
+        lines = [
+            f"[{source.index}] {source.client} — {source.process_name} "
+            f"(plik: {source.source_file}, suma godzin: {hours})"
+        ]
+        for hit, location in zip(group.hits, source.locations, strict=True):
+            lines.append(f"- ({location}) {strip_header((hit.payload or {})['text'])}")
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)
+
+
+def build_messages(question: str, context: str) -> list[dict[str, str]]:
+    """Składa wiadomości dla modelu: instrukcja, kontekst i pytanie użytkownika."""
+    return [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": f"KONTEKST:\n{context}\n\nPYTANIE: {question}"},
+    ]
+
+
+def answer_question(
+    question: str,
+    *,
+    settings: Settings,
+    llm: OpenAI,
+    store: QdrantClient,
+    limit: int = 4,
+    per_project: int = 3,
+) -> Answer:
+    """Odpowiada na pytanie: szuka podobnych wycen i pyta o odpowiedź model."""
+    [vector] = embed_texts(llm, settings.llm_embedding_model, [question])
+    collection = settings.qdrant_collection
+    groups = search_chunk_groups(
+        store, collection, vector, limit=limit, per_group=per_project
+    )
+    if not groups:
+        return Answer(
+            text="Nie znalazłem żadnych wycen. Sprawdź, czy uruchomiono index-chunks.",
+            sources=[],
+        )
+    totals = get_total_hours(store, collection, [str(group.id) for group in groups])
+    sources = build_sources(groups, totals)
+    messages = build_messages(question, build_context(groups, sources))
+    response = llm.chat.completions.create(
+        model=settings.llm_chat_model, messages=messages
+    )
+    text = (response.choices[0].message.content or "").strip()
+    return Answer(text=text, sources=sources)
