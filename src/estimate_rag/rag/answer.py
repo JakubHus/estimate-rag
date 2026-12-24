@@ -37,6 +37,7 @@ class Source(BaseModel):
     process_name: str
     source_file: str
     total_hours: float | None
+    score: float
     locations: list[str]
 
 
@@ -44,7 +45,8 @@ class Answer(BaseModel):
     """Odpowiedź modelu wraz ze źródłami, na których się opiera."""
 
     text: str
-    sources: list[Source]
+    sources: list[Source]  # only those cited in the text
+    related: list[Source]  # all similar estimates found, best first
 
 
 def strip_header(text: str) -> str:
@@ -79,6 +81,7 @@ def build_sources(
                 process_name=first["process_name"],
                 source_file=str(group.id),
                 total_hours=totals.get(str(group.id)),
+                score=group.hits[0].score,
                 locations=locations,
             )
         )
@@ -127,6 +130,7 @@ def answer_question(
         return Answer(
             text="Nie znalazłem żadnych wycen. Sprawdź, czy uruchomiono index-chunks.",
             sources=[],
+            related=[],
         )
     totals = get_total_hours(store, collection, [str(group.id) for group in groups])
     sources = build_sources(groups, totals)
@@ -135,4 +139,6 @@ def answer_question(
         model=settings.llm_chat_model, messages=messages
     )
     text = (response.choices[0].message.content or "").strip()
-    return Answer(text=text, sources=filter_cited_sources(text, sources))
+    return Answer(
+        text=text, sources=filter_cited_sources(text, sources), related=sources
+    )

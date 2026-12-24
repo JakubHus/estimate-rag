@@ -10,20 +10,29 @@ from estimate_rag.rag.answer import Answer, answer_question
 from estimate_rag.vectorstore.store import create_qdrant_client
 
 
+def format_hours(total_hours: float | None) -> str:
+    """Zapisuje sumę godzin albo znak zapytania, gdy brak danych."""
+    return f"{total_hours:g} h" if total_hours is not None else "?"
+
+
 def format_answer(answer: Answer) -> str:
     """Składa odpowiedź i listę źródeł do wypisania w terminalu."""
     lines = [answer.text]
     if answer.sources:
         lines.append("\nŹródła:")
         for source in answer.sources:
-            hours = (
-                f"{source.total_hours:g} h" if source.total_hours is not None else "?"
-            )
             lines.append(
                 f"[{source.index}] {source.client} — {source.process_name} "
-                f"({hours}) | {source.source_file}"
+                f"({format_hours(source.total_hours)}) | {source.source_file}"
             )
             lines.extend(f"    {place}" for place in source.locations)
+    if answer.related:
+        lines.append("\nPodobne wyceny (z bazy, niezależnie od odpowiedzi modelu):")
+        for source in answer.related:
+            lines.append(
+                f"  [{source.score:.3f}] {source.client} — "
+                f"{source.process_name}: {format_hours(source.total_hours)}"
+            )
     return "\n".join(lines)
 
 
