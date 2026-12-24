@@ -26,6 +26,7 @@ index-chunks = "estimate_rag.vectorstore.index_chunks:main"
 search-estimates = "estimate_rag.vectorstore.search_estimates:main"
 find-similar = "estimate_rag.vectorstore.find_similar:main"
 ask-estimates = "estimate_rag.rag.ask_estimates:main"
+serve-api = "estimate_rag.api.server:main"
 
 [build-system]
 requires = ["uv_build>=0.12.10,<0.13.0"]
