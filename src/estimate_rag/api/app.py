@@ -3,15 +3,19 @@
 import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import openai
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from estimate_rag.config import get_settings
 from estimate_rag.embeddings.client import create_client
 from estimate_rag.rag.answer import Answer, answer_question
 from estimate_rag.vectorstore.store import create_qdrant_client
+
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
 
 class AskRequest(BaseModel):
@@ -62,5 +66,7 @@ def create_app() -> FastAPI:
             raise HTTPException(
                 status_code=502, detail=f"Błąd połączenia z modelem: {error}"
             ) from error
+
+    app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
 
     return app
