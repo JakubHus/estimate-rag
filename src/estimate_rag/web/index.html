@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Asystent wycen</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Asystent wycen</h1>
+        <p class="lead">
+          Zapytaj o podobne projekty, kroki prac i orientacyjną liczbę godzin.
+        </p>
+      </header>
+
+      <form id="ask-form">
+        <label for="question" class="visually-hidden">Pytanie</label>
+        <textarea
+          id="question"
+          rows="3"
+          maxlength="1000"
+          placeholder="Np. Ile godzin może zająć robot do księgowania faktur w SAP?"
+          required
+        ></textarea>
+        <div class="actions">
+          <div class="examples" id="examples"></div>
+          <button type="submit" id="submit">Zapytaj</button>
+        </div>
+      </form>
+
+      <section id="result" hidden>
+        <div id="status" class="status" role="status" hidden></div>
+
+        <div id="range" class="range" hidden></div>
+
+        <article id="answer" class="card"></article>
+
+        <section id="related-section" class="card" hidden>
+          <h2>Podobne wyceny</h2>
+          <p class="hint">
+            Zestawienie z bazy, niezależne od odpowiedzi modelu. Wyceny
+            wyraźnie mniej podobne są wyszarzone i nie wchodzą do przedziału.
+          </p>
+          <ul id="related" class="related"></ul>
+        </section>
+
+        <details id="sources-section" class="card" hidden>
+          <summary>Źródła użyte w odpowiedzi</summary>
+          <ul id="sources" class="sources"></ul>
+        </details>
+      </section>
+    </main>
+    <script src="format.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
