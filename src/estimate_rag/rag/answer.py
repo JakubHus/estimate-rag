@@ -28,6 +28,11 @@ orientacyjne porównanie, a nie wycena.
 - Odpowiadaj po polsku, zwięźle i konkretnie.
 """
 
+NO_MATCH_TEXT = (
+    "Nie znalazłem w bazie wycen wystarczająco podobnych do tego pytania. "
+    "Opisz proces, system lub klienta, o który pytasz."
+)
+
 
 class Source(BaseModel):
     """Wycena, z której pochodzą fragmenty użyte w odpowiedzi."""
@@ -132,6 +137,8 @@ def answer_question(
             sources=[],
             related=[],
         )
+    if groups[0].hits[0].score < settings.min_similarity:
+        return Answer(text=NO_MATCH_TEXT, sources=[], related=[])
     totals = get_total_hours(store, collection, [str(group.id) for group in groups])
     sources = build_sources(groups, totals)
     messages = build_messages(question, build_context(groups, sources))
