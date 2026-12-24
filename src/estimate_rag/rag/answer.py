@@ -1,5 +1,6 @@
 """Odpowiadanie na pytania o wyceny na podstawie fragmentów z bazy Qdrant."""
 
+import re
 from collections.abc import Sequence
 
 from openai import OpenAI
@@ -18,8 +19,12 @@ KONTEKST. Zasady:
 - Jeśli kontekst nie wystarcza do odpowiedzi, napisz o tym wprost i nie zgaduj.
 - Powołuj się na źródła w nawiasach kwadratowych, np. [1] albo [2].
 - Podając liczby godzin, wskazuj, z której wyceny pochodzą. Nie wymyślaj liczb.
-- Szacunek godzin przedstaw jako przedział wynikający z podobnych wycen \
-i zaznacz, że to orientacyjne porównanie, a nie wycena.
+- Przy pytaniach o czas pracy wypisz w osobnych liniach najbardziej podobne \
+wyceny z kontekstu (klient, proces, suma godzin, źródło), a potem osobno wyceny \
+pokrewne, np. z tym samym systemem lub technologią, oznaczając je jako pokrewne. \
+Przedział od najmniejszej do największej sumy podaj tylko wtedy, gdy masz co \
+najmniej dwie wyceny, a przy jednej podaj samą liczbę. Zaznacz, że to \
+orientacyjne porównanie, a nie wycena.
 - Odpowiadaj po polsku, zwięźle i konkretnie.
 """
 
@@ -45,6 +50,12 @@ class Answer(BaseModel):
 def strip_header(text: str) -> str:
     """Usuwa pierwszą linię chunka (nagłówek procesu powtarzany w każdym chunku)."""
     return " ".join(text.split("\n", 1)[-1].split())
+
+
+def filter_cited_sources(text: str, sources: Sequence[Source]) -> list[Source]:
+    """Zostawia tylko źródła, na które odpowiedź się powołuje (np. [1], [3])."""
+    cited = {int(number) for number in re.findall(r"\[(\d+)\]", text)}
+    return [source for source in sources if source.index in cited]
 
 
 def build_sources(
@@ -124,4 +135,4 @@ def answer_question(
         model=settings.llm_chat_model, messages=messages
     )
     text = (response.choices[0].message.content or "").strip()
-    return Answer(text=text, sources=sources)
+    return Answer(text=text, sources=filter_cited_sources(text, sources))
