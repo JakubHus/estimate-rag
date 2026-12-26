@@ -3,6 +3,7 @@
 import json
 import re
 from collections.abc import Sequence
+from typing import Any
 
 from openai import OpenAI
 from pydantic import BaseModel
@@ -14,6 +15,7 @@ from estimate_rag.embeddings.client import embed_texts
 from estimate_rag.vectorstore.store import (
     get_chunk_texts,
     get_total_hours,
+    list_summaries,
     search_chunk_groups,
 )
 
@@ -37,14 +39,22 @@ PODSUMOWANIE (suma godzin, liczba kroków, godziny wg faz, najdłuższe kroki) o
 wybrane KROKI pasujące do pytania. Liczby kroków i godzin faz bierz z PODSUMOWANIA, \
 a nie z samych wybranych kroków.
 
+Wycena z sekcji POZOSTAŁE WYCENY W BAZIE ma tylko PODSUMOWANIE. Korzystaj z niej do \
+porównań (np. która jest najdroższa) i gdy pytanie dotyczy właśnie tej wyceny. Numery \
+[n] w tekście i w polu "wyceny" dotyczą wszystkich wycen z KONTEKSTU.
+Pytania o najdroższą, najtańszą lub liczbę wycen rozstrzygaj na podstawie sekcji \
+WSZYSTKIE WYCENY WG SUMY GODZIN.
+
 Odpowiedz wyłącznie obiektem JSON (bez znaczników ``` i bez dodatkowego tekstu) \
 o trzech polach, w tej kolejności:
 "pasuje": true, gdy KONTEKST zawiera wycenę tego samego rodzaju procesu, o który \
-pytano; false, gdy są tylko wyceny innych procesów (to, że używają tego samego \
-systemu, np. SAP, nie wystarcza),
+pytano, albo gdy pytanie dotyczy całej bazy (porównanie, ranking, zestawienie \
+wszystkich wycen); false, gdy są tylko wyceny innych procesów (to, że używają tego \
+samego systemu, np. SAP, nie wystarcza),
 "odpowiedz": tekst odpowiedzi (możesz używać **pogrubień** i list z myślnikami),
-"wyceny": lista numerów wycen z KONTEKSTU tego samego rodzaju procesu, na których \
-opierasz odpowiedź; gdy "pasuje" jest false, wpisz [].
+"wyceny": lista numerów wycen z KONTEKSTU tego samego rodzaju procesu (przy pytaniu \
+o całą bazę: wszystkich porównywanych), na których opierasz odpowiedź; gdy \
+"pasuje" jest false, wpisz [].
 """
 
 NO_MATCH_TEXT = (
@@ -91,7 +101,7 @@ def parse_reply(raw: str) -> tuple[str, set[int]]:
     start, end = raw.find("{"), raw.rfind("}")
     if start != -1 and end > start:
         try:
-            data = json.loads(raw[start : end + 1])
+            data = json.loads(raw[start : end + 1], strict=False)
             text = str(data["odpowiedz"]).strip()
             if data.get("pasuje") is False:
                 return text, set()
@@ -137,6 +147,51 @@ def build_sources(
 def flatten_fields(text: str) -> str:
     """Zamienia chunk z polami w osobnych liniach na jedną linię (bez nagłówka)."""
     return "; ".join(text.split("\n")[1:])
+
+
+def build_catalog_sources(
+    summaries: Sequence[dict[str, Any]], known: set[str], start: int
+) -> list[Source]:
+    """Numeruje wyceny spoza wyników wyszukiwania, by model mógł się na nie powołać."""
+    others = [item for item in summaries if item["source_file"] not in known]
+    return [
+        Source(
+            index=start + offset,
+            client=item["client"],
+            process_name=item["process_name"],
+            source_file=item["source_file"],
+            total_hours=item.get("hours"),
+            score=0.0,
+            locations=[],
+        )
+        for offset, item in enumerate(others)
+    ]
+
+
+def build_catalog(
+    sources: Sequence[Source], summaries: Sequence[dict[str, Any]]
+) -> str:
+    """Składa sekcję z podsumowaniami wycen, których nie znalazło wyszukiwanie."""
+    texts = {item["source_file"]: item["text"] for item in summaries}
+    blocks = []
+    for source in sources:
+        hours = f"{source.total_hours:g}" if source.total_hours is not None else "brak"
+        blocks.append(
+            f"[{source.index}] {source.client} — {source.process_name} "
+            f"(plik: {source.source_file}, suma godzin: {hours})\n"
+            f"PODSUMOWANIE: {flatten_fields(texts[source.source_file])}"
+        )
+    return "\n\n".join(blocks)
+
+
+def build_ranking(sources: Sequence[Source]) -> str:
+    """Zestawia wszystkie wyceny od największej do najmniejszej sumy godzin."""
+    ranked = sorted(sources, key=lambda source: -(source.total_hours or 0))
+    return "\n".join(
+        f"[{source.index}] {source.client} — {source.process_name}: "
+        f"{source.total_hours or 0:g} h"
+        for source in ranked
+    )
 
 
 def build_context(
@@ -202,6 +257,18 @@ def answer_question(
         store, collection, [str(group.id) for group in groups], ["overview", "summary"]
     )
     context = build_context(groups, sources, details)
+    summaries = list_summaries(store, collection)
+    others = build_catalog_sources(
+        summaries, {source.source_file for source in sources}, len(sources) + 1
+    )
+    if others:
+        context += "\n\nPOZOSTAŁE WYCENY W BAZIE (tylko podsumowania):\n"
+        context += build_catalog(others, summaries)
+    everything = [*sources, *others]
+    context += (
+        "\n\nWSZYSTKIE WYCENY WG SUMY GODZIN "
+        f"(od największej, razem {len(everything)}):\n{build_ranking(everything)}"
+    )
     messages = build_messages(question, context)
     response = llm.chat.completions.create(
         model=settings.llm_chat_model, messages=messages
@@ -210,6 +277,6 @@ def answer_question(
     text, numbers = parse_reply(raw)
     return Answer(
         text=text,
-        sources=select_sources(sources, numbers),
+        sources=select_sources(everything, numbers),
         related=sources,
     )
