@@ -28,11 +28,13 @@ najmniej dwie wyceny, a przy jednej podaj samą liczbę. Zaznacz, że to \
 orientacyjne porównanie, a nie wycena.
 - Odpowiadaj po polsku, zwięźle i konkretnie.
 Odpowiedz wyłącznie obiektem JSON (bez znaczników ``` i bez dodatkowego tekstu) \
-o dwóch polach:
+o trzech polach, w tej kolejności:
+"pasuje": true, gdy KONTEKST zawiera wycenę tego samego rodzaju procesu, o który \
+pytano; false, gdy są tylko wyceny innych procesów (to, że używają tego samego \
+systemu, np. SAP, nie wystarcza),
 "odpowiedz": tekst odpowiedzi (możesz używać **pogrubień** i list z myślnikami),
-"wyceny": lista numerów wycen z KONTEKSTU, które faktycznie pasują do pytania \
-(podobne lub pokrewne) i na których opierasz odpowiedź. Gdy żadna nie pasuje, \
-a wymieniasz tylko najbliższe wyceny o innym procesie, wpisz pustą listę [].
+"wyceny": lista numerów wycen z KONTEKSTU tego samego rodzaju procesu, na których \
+opierasz odpowiedź; gdy "pasuje" jest false, wpisz [].
 """
 
 NO_MATCH_TEXT = (
@@ -81,6 +83,8 @@ def parse_reply(raw: str) -> tuple[str, set[int]]:
         try:
             data = json.loads(raw[start : end + 1])
             text = str(data["odpowiedz"]).strip()
+            if data.get("pasuje") is False:
+                return text, set()
             return text, {int(number) for number in data.get("wyceny", [])}
         except (ValueError, KeyError, TypeError, AttributeError):
             pass
