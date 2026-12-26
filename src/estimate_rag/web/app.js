@@ -127,7 +127,7 @@ async function ask(question) {
     const data = await response.json();
     showStatus("", false);
     showUnderstood(question, data.standalone_question);
-    renderRange(data.sources);
+    if (data.show_hours) renderRange(data.sources);
     answerBox.innerHTML = renderMarkdown(data.text);
     renderRelated(data.related, data.sources);
     renderSources(data.sources);
