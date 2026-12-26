@@ -19,9 +19,13 @@ const understoodBox = document.getElementById("understood");
 const conversationBar = document.getElementById("conversation");
 const conversationInfo = document.getElementById("conversation-info");
 const newChatButton = document.getElementById("new-chat");
+const threadSection = document.getElementById("thread");
+const askedBox = document.getElementById("asked");
 
 const MAX_HISTORY = 6; // latest messages sent to the server for follow-up questions
 let history = [];
+let thread = [];
+let current = null;
 
 function formatHours(value) {
   return value === null || value === undefined ? "brak danych" : `${value} h`;
@@ -103,10 +107,33 @@ function showUnderstood(question, standalone) {
   understoodBox.hidden = !changed;
 }
 
+function renderThread() {
+  threadSection.replaceChildren();
+  for (const turn of thread) {
+    const item = document.createElement("article");
+    item.className = "thread-turn";
+        item.innerHTML =
+      `<p class="thread-question">${escapeHtml(turn.question)}</p>` +
+      (turn.understood
+        ? `<p class="thread-understood">Rozumiem pytanie jako: ${escapeHtml(turn.understood)}</p>`
+        : "") +
+      `<div class="thread-answer">${turn.html}</div>`;
+    threadSection.appendChild(item);
+  }
+  threadSection.hidden = thread.length === 0;
+}
+
 async function ask(question) {
   submitButton.disabled = true;
   newChatButton.disabled = true;
   resultBox.hidden = false;
+    if (current) {
+    thread.push(current);
+    current = null;
+    renderThread();
+  }
+  askedBox.textContent = question;
+  askedBox.hidden = false;
   showStatus("Szukam podobnych wycen i przygotowuję odpowiedź…", false);
   understoodBox.hidden = true;
   rangeBox.hidden = true;
@@ -129,6 +156,12 @@ async function ask(question) {
     showUnderstood(question, data.standalone_question);
     if (data.show_hours) renderRange(data.sources);
     answerBox.innerHTML = renderMarkdown(data.text);
+    const rewritten = (data.standalone_question || "").trim();
+    current = {
+      question,
+      understood: rewritten !== question.trim() ? rewritten : "",
+      html: answerBox.innerHTML,
+    };
     renderRelated(data.related, data.sources);
     renderSources(data.sources);
     history.push(
@@ -137,6 +170,7 @@ async function ask(question) {
     );
     updateConversationBar();
     questionInput.value = "";
+    resultBox.scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (error) {
     showStatus(error.message || "Nie udało się połączyć z serwerem.", true);
   } finally {
@@ -147,6 +181,10 @@ async function ask(question) {
 
 newChatButton.addEventListener("click", () => {
   history = [];
+  thread = [];
+  current = null;
+  renderThread();
+  askedBox.hidden = true;
   updateConversationBar();
   resultBox.hidden = true;
   questionInput.value = "";
