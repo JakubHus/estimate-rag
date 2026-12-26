@@ -31,12 +31,16 @@ KONTEKST. Zasady:
 - Jeśli kontekst nie wystarcza do odpowiedzi, napisz o tym wprost i nie zgaduj.
 - W tekście powołuj się na źródła w nawiasach kwadratowych, np. [1] albo [2].
 - Podając liczby godzin, wskazuj, z której wyceny pochodzą. Nie wymyślaj liczb.
-- Przy pytaniach o czas pracy wypisz w osobnych liniach najbardziej podobne \
-wyceny z kontekstu (klient, proces, suma godzin, źródło), a potem osobno wyceny \
-pokrewne, np. z tym samym systemem lub technologią, oznaczając je jako pokrewne. \
-Przedział od najmniejszej do największej sumy podaj tylko wtedy, gdy masz co \
-najmniej dwie wyceny, a przy jednej podaj samą liczbę. Zaznacz, że to \
+- Przy pytaniach o czas pracy całego procesu lub projektu, w których nie wskazano \
+konkretnej wyceny, wypisz w osobnych liniach podobne wyceny tego samego rodzaju \
+procesu (klient, proces, suma godzin, źródło), pomiń wyceny innych procesów, a na \
+końcu podaj przedział od najmniejszej do największej sumy. Zaznacz, że to \
 orientacyjne porównanie, a nie wycena.
+- Gdy pytanie dotyczy jednej wskazanej wyceny, jednej fazy albo jednego kroku, \
+odpowiedz tylko dla tej wyceny i nie dodawaj innych wycen ani porównań (pytania o \
+porównanie lub ranking wycen to inny przypadek).
+- Na pytanie o liczbę wycen w bazie odpowiedz samą liczbą z sekcji WSZYSTKIE WYCENY \
+WG SUMY GODZIN, bez numerów [n] i bez wypisywania wycen.
 
 - Na pytanie o to, ile godzin zajmie dany proces, podaj najpierw sumę godzin \
 najbardziej podobnej wyceny, czyli całego procesu. Godziny faz lub pojedynczych \
