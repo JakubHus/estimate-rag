@@ -142,3 +142,33 @@ def get_total_hours(
         for record in records
         if record.payload
     }
+
+
+def get_chunk_texts(
+    client: QdrantClient,
+    collection: str,
+    source_files: Sequence[str],
+    chunk_types: Sequence[str],
+) -> dict[str, dict[str, str]]:
+    """Zwraca teksty chunków danych rodzajów: plik wyceny -> rodzaj -> tekst."""
+    if not source_files:
+        return {}
+    records, _ = client.scroll(
+        collection_name=collection,
+        scroll_filter=Filter(
+            must=[
+                FieldCondition(key="chunk_type", match=MatchAny(any=list(chunk_types))),
+                FieldCondition(
+                    key="source_file", match=MatchAny(any=list(source_files))
+                ),
+            ]
+        ),
+        limit=len(source_files) * len(chunk_types),
+        with_payload=True,
+    )
+    texts: dict[str, dict[str, str]] = {}
+    for record in records:
+        payload = record.payload or {}
+        per_file = texts.setdefault(payload["source_file"], {})
+        per_file[payload["chunk_type"]] = payload["text"]
+    return texts

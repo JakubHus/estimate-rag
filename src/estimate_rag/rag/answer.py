@@ -11,7 +11,11 @@ from qdrant_client.models import PointGroup
 
 from estimate_rag.config import Settings
 from estimate_rag.embeddings.client import embed_texts
-from estimate_rag.vectorstore.store import get_total_hours, search_chunk_groups
+from estimate_rag.vectorstore.store import (
+    get_chunk_texts,
+    get_total_hours,
+    search_chunk_groups,
+)
 
 SYSTEM_PROMPT = """\
 Jesteś asystentem, który pomaga pracownikom przygotowywać wyceny projektów \
@@ -27,6 +31,12 @@ Przedział od najmniejszej do największej sumy podaj tylko wtedy, gdy masz co \
 najmniej dwie wyceny, a przy jednej podaj samą liczbę. Zaznacz, że to \
 orientacyjne porównanie, a nie wycena.
 - Odpowiadaj po polsku, zwięźle i konkretnie.
+
+Każda wycena w KONTEKŚCIE ma: OPIS (klient, SME, dostępy, wolumen, opis procesu), \
+PODSUMOWANIE (suma godzin, liczba kroków, godziny wg faz, najdłuższe kroki) oraz \
+wybrane KROKI pasujące do pytania. Liczby kroków i godzin faz bierz z PODSUMOWANIA, \
+a nie z samych wybranych kroków.
+
 Odpowiedz wyłącznie obiektem JSON (bez znaczników ``` i bez dodatkowego tekstu) \
 o trzech polach, w tej kolejności:
 "pasuje": true, gdy KONTEKST zawiera wycenę tego samego rodzaju procesu, o który \
@@ -59,8 +69,8 @@ class Answer(BaseModel):
     """Odpowiedź modelu wraz ze źródłami, na których się opiera."""
 
     text: str
-    sources: list[Source]  # only those cited in the text
-    related: list[Source]  # all similar estimates found, best first
+    sources: list[Source]
+    related: list[Source]
 
 
 def strip_header(text: str) -> str:
@@ -124,8 +134,17 @@ def build_sources(
     return sources
 
 
-def build_context(groups: Sequence[PointGroup], sources: Sequence[Source]) -> str:
-    """Składa tekst kontekstu: dla każdej wyceny nagłówek i jej najlepsze fragmenty."""
+def flatten_fields(text: str) -> str:
+    """Zamienia chunk z polami w osobnych liniach na jedną linię (bez nagłówka)."""
+    return "; ".join(text.split("\n")[1:])
+
+
+def build_context(
+    groups: Sequence[PointGroup],
+    sources: Sequence[Source],
+    details: dict[str, dict[str, str]],
+) -> str:
+    """Składa kontekst: dla każdej wyceny nagłówek, opis, podsumowanie i kroki."""
     blocks = []
     for group, source in zip(groups, sources, strict=True):
         hours = f"{source.total_hours:g}" if source.total_hours is not None else "brak"
@@ -133,8 +152,15 @@ def build_context(groups: Sequence[PointGroup], sources: Sequence[Source]) -> st
             f"[{source.index}] {source.client} — {source.process_name} "
             f"(plik: {source.source_file}, suma godzin: {hours})"
         ]
+        found = details.get(source.source_file, {})
+        if "overview" in found:
+            lines.append(f"OPIS: {flatten_fields(found['overview'])}")
+        if "summary" in found:
+            lines.append(f"PODSUMOWANIE: {flatten_fields(found['summary'])}")
         for hit, location in zip(group.hits, source.locations, strict=True):
-            lines.append(f"- ({location}) {strip_header((hit.payload or {})['text'])}")
+            payload = hit.payload or {}
+            if payload["chunk_type"] == "step":
+                lines.append(f"- KROK ({location}) {strip_header(payload['text'])}")
         blocks.append("\n".join(lines))
     return "\n\n".join(blocks)
 
@@ -172,11 +198,14 @@ def answer_question(
         return Answer(text=NO_MATCH_TEXT, sources=[], related=[])
     totals = get_total_hours(store, collection, [str(group.id) for group in groups])
     sources = build_sources(groups, totals)
-    messages = build_messages(question, build_context(groups, sources))
+    details = get_chunk_texts(
+        store, collection, [str(group.id) for group in groups], ["overview", "summary"]
+    )
+    context = build_context(groups, sources, details)
+    messages = build_messages(question, context)
     response = llm.chat.completions.create(
         model=settings.llm_chat_model, messages=messages
     )
-    text = (response.choices[0].message.content or "").strip()
     raw = (response.choices[0].message.content or "").strip()
     text, numbers = parse_reply(raw)
     return Answer(
