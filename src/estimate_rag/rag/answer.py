@@ -8,7 +8,7 @@ from typing import Any
 from openai import OpenAI
 from pydantic import BaseModel
 from qdrant_client import QdrantClient
-from qdrant_client.models import PointGroup
+from qdrant_client.models import PointGroup, ScoredPoint
 
 from estimate_rag.config import Settings
 from estimate_rag.embeddings.client import embed_texts
@@ -18,6 +18,7 @@ from estimate_rag.vectorstore.store import (
     get_total_hours,
     list_summaries,
     search_chunk_groups,
+    search_guidelines,
 )
 
 SYSTEM_PROMPT = """\
@@ -51,14 +52,19 @@ porównań (np. która jest najdroższa) i gdy pytanie dotyczy właśnie tej wyc
 Pytania o najdroższą, najtańszą lub liczbę wycen rozstrzygaj na podstawie sekcji \
 WSZYSTKIE WYCENY WG SUMY GODZIN.
 
+Sekcja WYTYCZNE SZABLONU WYCEN zawiera zasady wypełniania szablonu (np. ile procent \
+czego liczyć w kolumnie D, kiedy dodać godziny w kolumnie E). Są po angielsku, a Ty \
+odpowiadasz po polsku. To nie są wyceny: nie nadawaj im numerów [n] i nie wpisuj ich \
+do pola "wyceny".
+
 Odpowiedz wyłącznie obiektem JSON (bez znaczników ``` i bez dodatkowego tekstu) \
 o trzech polach, w tej kolejności:
 "pasuje": true, gdy odpowiadasz na podstawie KONTEKSTU: pytanie dotyczy wyceny \
 wskazanej z nazwy (np. jej SME, dostępów, liczby kroków, godzin faz), rodzaju \
-procesu, który jest w KONTEKŚCIE, albo całej bazy (porównanie, ranking, liczba \
-wycen); false tylko wtedy, gdy w KONTEKŚCIE są wyłącznie wyceny innych procesów niż \
-ten, o który pytano (to, że używają tego samego systemu, np. SAP, nie wystarcza), \
-i odmawiasz odpowiedzi,
+procesu, który jest w KONTEKŚCIE, całej bazy (porównanie, ranking, liczba wycen) \
+albo zasad szablonu z sekcji WYTYCZNE SZABLONU WYCEN; false tylko wtedy, gdy w \
+KONTEKŚCIE są wyłącznie wyceny innych procesów niż ten, o który pytano (to, że \
+używają tego samego systemu, np. SAP, nie wystarcza), i odmawiasz odpowiedzi,
 "odpowiedz": tekst odpowiedzi (możesz używać **pogrubień** i list z myślnikami),
 "wyceny": lista numerów wycen z KONTEKSTU, o których mówi odpowiedź (przy pytaniu \
 tylko o liczbę wycen wpisz []); gdy "pasuje" jest false, wpisz [].
@@ -236,6 +242,34 @@ def build_messages(question: str, context: str) -> list[dict[str, str]]:
     ]
 
 
+def build_guidelines(hits: Sequence[ScoredPoint]) -> str:
+    """Składa sekcję z wytycznymi szablonu znalezionymi dla pytania."""
+    return "\n".join(
+        f"- {' '.join((hit.payload or {})['text'].split())}" for hit in hits
+    )
+
+
+def build_estimates_context(
+    store: QdrantClient, collection: str, groups: Sequence[PointGroup]
+) -> tuple[str, list[Source], list[Source]]:
+    """Składa kontekst z wycen; zwraca go z wycenami znalezionymi i wszystkimi."""
+    files = [str(group.id) for group in groups]
+    sources = build_sources(groups, get_total_hours(store, collection, files))
+    details = get_chunk_texts(store, collection, files, ["overview", "summary"])
+    context = build_context(groups, sources, details)
+    summaries = list_summaries(store, collection)
+    others = build_catalog_sources(summaries, set(files), len(sources) + 1)
+    if others:
+        context += "\n\nPOZOSTAŁE WYCENY W BAZIE (tylko podsumowania):\n"
+        context += build_catalog(others, summaries)
+    everything = [*sources, *others]
+    context += (
+        "\n\nWSZYSTKIE WYCENY WG SUMY GODZIN "
+        f"(od największej, razem {len(everything)}):\n{build_ranking(everything)}"
+    )
+    return context, sources, everything
+
+
 def answer_question(
     question: str,
     *,
@@ -262,29 +296,25 @@ def answer_question(
             related=[],
             standalone_question=question,
         )
+    guidelines = [
+        hit
+        for hit in search_guidelines(store, collection, vector)
+        if hit.score >= settings.min_similarity
+    ]
     if groups[0].hits[0].score < settings.min_similarity:
+        groups = []
+    if not groups and not guidelines:
         return Answer(
             text=NO_MATCH_TEXT, sources=[], related=[], standalone_question=question
         )
-    totals = get_total_hours(store, collection, [str(group.id) for group in groups])
-    sources = build_sources(groups, totals)
-    details = get_chunk_texts(
-        store, collection, [str(group.id) for group in groups], ["overview", "summary"]
-    )
-    context = build_context(groups, sources, details)
-    summaries = list_summaries(store, collection)
-    others = build_catalog_sources(
-        summaries, {source.source_file for source in sources}, len(sources) + 1
-    )
-    if others:
-        context += "\n\nPOZOSTAŁE WYCENY W BAZIE (tylko podsumowania):\n"
-        context += build_catalog(others, summaries)
-    everything = [*sources, *others]
-    context += (
-        "\n\nWSZYSTKIE WYCENY WG SUMY GODZIN "
-        f"(od największej, razem {len(everything)}):\n{build_ranking(everything)}"
-    )
-    messages = build_messages(question, context)
+    context, sources, everything = "", [], []
+    if groups:
+        context, sources, everything = build_estimates_context(
+            store, collection, groups
+        )
+    if guidelines:
+        context += f"\n\nWYTYCZNE SZABLONU WYCEN:\n{build_guidelines(guidelines)}"
+    messages = build_messages(question, context.strip())
     response = llm.chat.completions.create(
         model=settings.llm_chat_model, messages=messages
     )
