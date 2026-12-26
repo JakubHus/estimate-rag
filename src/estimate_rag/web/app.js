@@ -112,8 +112,11 @@ function renderThread() {
   for (const turn of thread) {
     const item = document.createElement("article");
     item.className = "thread-turn";
-    item.innerHTML =
+        item.innerHTML =
       `<p class="thread-question">${escapeHtml(turn.question)}</p>` +
+      (turn.understood
+        ? `<p class="thread-understood">Rozumiem pytanie jako: ${escapeHtml(turn.understood)}</p>`
+        : "") +
       `<div class="thread-answer">${turn.html}</div>`;
     threadSection.appendChild(item);
   }
@@ -153,7 +156,12 @@ async function ask(question) {
     showUnderstood(question, data.standalone_question);
     if (data.show_hours) renderRange(data.sources);
     answerBox.innerHTML = renderMarkdown(data.text);
-    current = { question, html: answerBox.innerHTML };
+    const rewritten = (data.standalone_question || "").trim();
+    current = {
+      question,
+      understood: rewritten !== question.trim() ? rewritten : "",
+      html: answerBox.innerHTML,
+    };
     renderRelated(data.related, data.sources);
     renderSources(data.sources);
     history.push(

@@ -131,3 +131,4 @@ details[open] summary { margin-bottom: 12px; }
 .thread-answer p:last-child { margin-bottom: 0; }
 .thread-answer ul { margin: 0 0 8px; padding-left: 22px; }
 .asked { margin: 0; font-weight: 600; }
+.thread-understood { margin: -4px 0 8px; color: var(--muted); font-size: 0.85rem; }
