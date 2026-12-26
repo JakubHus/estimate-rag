@@ -9,13 +9,18 @@ function escapeHtml(text) {
     .replace(/"/g, "&quot;");
 }
 
-/** Converts the small subset of Markdown the model uses (bold, lists) to HTML. */
+/** Converts the small subset of Markdown the model uses (bold, italic, lists) to HTML. */
 function renderMarkdown(text) {
   const lines = escapeHtml(text).split("\n");
   const html = [];
   let inList = false;
   for (const line of lines) {
-    const bold = line.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+    const bold = line
+      .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+      .replace(
+        /(^|[\s(])[_*]([^_*\s][^_*]*?)[_*](?=$|[\s).,;:!?])/g,
+        "$1<em>$2</em>",
+      );
     const item = bold.match(/^\s*[-*]\s+(.*)$/);
     if (item) {
       if (!inList) html.push("<ul>");
