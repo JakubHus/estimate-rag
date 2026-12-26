@@ -32,6 +32,11 @@ pokrewne, np. z tym samym systemem lub technologią, oznaczając je jako pokrewn
 Przedział od najmniejszej do największej sumy podaj tylko wtedy, gdy masz co \
 najmniej dwie wyceny, a przy jednej podaj samą liczbę. Zaznacz, że to \
 orientacyjne porównanie, a nie wycena.
+
+- Na pytanie o to, ile godzin zajmie dany proces, podaj najpierw sumę godzin \
+najbardziej podobnej wyceny, czyli całego procesu. Godziny faz lub pojedynczych \
+kroków podawaj tylko wtedy, gdy o nie zapytano.
+
 - Odpowiadaj po polsku, zwięźle i konkretnie.
 
 Każda wycena w KONTEKŚCIE ma: OPIS (klient, SME, dostępy, wolumen, opis procesu), \
@@ -47,14 +52,15 @@ WSZYSTKIE WYCENY WG SUMY GODZIN.
 
 Odpowiedz wyłącznie obiektem JSON (bez znaczników ``` i bez dodatkowego tekstu) \
 o trzech polach, w tej kolejności:
-"pasuje": true, gdy KONTEKST zawiera wycenę tego samego rodzaju procesu, o który \
-pytano, albo gdy pytanie dotyczy całej bazy (porównanie, ranking, zestawienie \
-wszystkich wycen); false, gdy są tylko wyceny innych procesów (to, że używają tego \
-samego systemu, np. SAP, nie wystarcza),
+"pasuje": true, gdy odpowiadasz na podstawie KONTEKSTU: pytanie dotyczy wyceny \
+wskazanej z nazwy (np. jej SME, dostępów, liczby kroków, godzin faz), rodzaju \
+procesu, który jest w KONTEKŚCIE, albo całej bazy (porównanie, ranking, liczba \
+wycen); false tylko wtedy, gdy w KONTEKŚCIE są wyłącznie wyceny innych procesów niż \
+ten, o który pytano (to, że używają tego samego systemu, np. SAP, nie wystarcza), \
+i odmawiasz odpowiedzi,
 "odpowiedz": tekst odpowiedzi (możesz używać **pogrubień** i list z myślnikami),
-"wyceny": lista numerów wycen z KONTEKSTU tego samego rodzaju procesu (przy pytaniu \
-o całą bazę: wszystkich porównywanych), na których opierasz odpowiedź; gdy \
-"pasuje" jest false, wpisz [].
+"wyceny": lista numerów wycen z KONTEKSTU, o których mówi odpowiedź (przy pytaniu \
+tylko o liczbę wycen wpisz []); gdy "pasuje" jest false, wpisz [].
 """
 
 NO_MATCH_TEXT = (
@@ -177,7 +183,7 @@ def build_catalog(
     for source in sources:
         hours = f"{source.total_hours:g}" if source.total_hours is not None else "brak"
         blocks.append(
-            f"[{source.index}] {source.client} — {source.process_name} "
+            f"[{source.index}] {source.client} - {source.process_name} "
             f"(plik: {source.source_file}, suma godzin: {hours})\n"
             f"PODSUMOWANIE: {flatten_fields(texts[source.source_file])}"
         )
@@ -188,7 +194,7 @@ def build_ranking(sources: Sequence[Source]) -> str:
     """Zestawia wszystkie wyceny od największej do najmniejszej sumy godzin."""
     ranked = sorted(sources, key=lambda source: -(source.total_hours or 0))
     return "\n".join(
-        f"[{source.index}] {source.client} — {source.process_name}: "
+        f"[{source.index}] {source.client} - {source.process_name}: "
         f"{source.total_hours or 0:g} h"
         for source in ranked
     )
@@ -204,7 +210,7 @@ def build_context(
     for group, source in zip(groups, sources, strict=True):
         hours = f"{source.total_hours:g}" if source.total_hours is not None else "brak"
         lines = [
-            f"[{source.index}] {source.client} — {source.process_name} "
+            f"[{source.index}] {source.client} - {source.process_name} "
             f"(plik: {source.source_file}, suma godzin: {hours})"
         ]
         found = details.get(source.source_file, {})

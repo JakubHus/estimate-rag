@@ -29,7 +29,7 @@ def format_hit(rank: int, point: ScoredPoint, preview_chars: int = 220) -> str:
     preview = textwrap.shorten(text, width=preview_chars, placeholder="…")
     return (
         f"{rank}. [{point.score:.3f}] {label} | "
-        f"{payload['client']} — {payload['process_name']}\n"
+        f"{payload['client']} - {payload['process_name']}\n"
         f"   {place}\n"
         f"   {preview}"
     )

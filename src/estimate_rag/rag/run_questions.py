@@ -27,7 +27,7 @@ def format_entry(number: int, question: str, answer: Answer) -> str:
             lines.append(f"**Przedział:** {min(hours):g}-{max(hours):g} h")
         lines.append("**Źródła:**")
         for source in answer.sources:
-            label = f"[{source.index}] {source.client} — {source.process_name}"
+            label = f"[{source.index}] {source.client} - {source.process_name}"
             lines.append(f"- {label} ({format_hours(source.total_hours)})")
     else:
         lines.append("**Źródła:** brak")
