@@ -58,7 +58,7 @@ odpowiadasz po polsku. To nie są wyceny: nie nadawaj im numerów [n] i nie wpis
 do pola "wyceny".
 
 Odpowiedz wyłącznie obiektem JSON (bez znaczników ``` i bez dodatkowego tekstu) \
-o trzech polach, w tej kolejności:
+o czterech polach, w tej kolejności:
 "pasuje": true, gdy odpowiadasz na podstawie KONTEKSTU: pytanie dotyczy wyceny \
 wskazanej z nazwy (np. jej SME, dostępów, liczby kroków, godzin faz), rodzaju \
 procesu, który jest w KONTEKŚCIE, całej bazy (porównanie, ranking, liczba wycen) \
@@ -67,7 +67,14 @@ KONTEKŚCIE są wyłącznie wyceny innych procesów niż ten, o który pytano (t
 używają tego samego systemu, np. SAP, nie wystarcza), i odmawiasz odpowiedzi,
 "odpowiedz": tekst odpowiedzi (możesz używać **pogrubień** i list z myślnikami),
 "wyceny": lista numerów wycen z KONTEKSTU, o których mówi odpowiedź (przy pytaniu \
-tylko o liczbę wycen wpisz []); gdy "pasuje" jest false, wpisz [].
+tylko o liczbę wycen wpisz []); gdy "pasuje" jest false, wpisz [],
+"godziny": true tylko wtedy, gdy pytanie dotyczy czasu lub kosztu całego procesu \
+albo projektu (suma godzin całej wyceny) albo porównania sum godzin wycen; false \
+we wszystkich pozostałych przypadkach, także gdy pytanie dotyczy godzin jednej \
+fazy lub jednego kroku (mimo słowa "godzin"), SME, dostępów, liczby kroków, zasad \
+szablonu, liczby wycen albo wyliczenia wycen na dany temat. Przykłady: "Ile godzin \
+zajmie robot do księgowania faktur?" to true; "Ile godzin trwa faza Hypercare w \
+wycenie skanera?" to false; "Które wyceny dotyczą skanowania cen?" to false.
 """
 
 NO_MATCH_TEXT = (
@@ -95,6 +102,7 @@ class Answer(BaseModel):
     sources: list[Source]
     related: list[Source]
     standalone_question: str = ""
+    show_hours: bool = True
 
 
 def strip_header(text: str) -> str:
@@ -107,8 +115,8 @@ def cited_numbers(text: str) -> set[int]:
     return {int(number) for number in re.findall(r"\[(\d+)\]", text)}
 
 
-def parse_reply(raw: str) -> tuple[str, set[int]]:
-    """Wyciąga z odpowiedzi modelu tekst i numery wycen, które pasują do pytania.
+def parse_reply(raw: str) -> tuple[str, set[int], bool]:
+    """Wyciąga z odpowiedzi modelu tekst, numery wycen i znacznik czasu pracy.
 
     Gdy model nie zwrócił poprawnego JSON-a, używa całego tekstu i numerów [n].
     """
@@ -117,12 +125,14 @@ def parse_reply(raw: str) -> tuple[str, set[int]]:
         try:
             data = json.loads(raw[start : end + 1], strict=False)
             text = str(data["odpowiedz"]).strip()
+            show_hours = data.get("godziny") is not False
             if data.get("pasuje") is False:
-                return text, set()
-            return text, {int(number) for number in data.get("wyceny", [])}
+                return text, set(), show_hours
+            numbers = {int(number) for number in data.get("wyceny", [])}
+            return text, numbers, show_hours
         except (ValueError, KeyError, TypeError, AttributeError):
             pass
-    return raw, cited_numbers(raw)
+    return raw, cited_numbers(raw), True
 
 
 def select_sources(sources: Sequence[Source], numbers: set[int]) -> list[Source]:
@@ -319,10 +329,11 @@ def answer_question(
         model=settings.llm_chat_model, messages=messages
     )
     raw = (response.choices[0].message.content or "").strip()
-    text, numbers = parse_reply(raw)
+    text, numbers, show_hours = parse_reply(raw)
     return Answer(
         text=text,
         sources=select_sources(everything, numbers),
         related=sources,
         standalone_question=question,
+        show_hours=show_hours,
     )
