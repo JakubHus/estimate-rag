@@ -61,6 +61,7 @@ class ChunkType(StrEnum):
     OVERVIEW = "overview"
     STEP = "step"
     SUMMARY = "summary"
+    GUIDELINE = "guideline"
 
 
 class Chunk(BaseModel):
