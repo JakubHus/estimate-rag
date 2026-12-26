@@ -13,10 +13,13 @@ from qdrant_client.models import PointGroup, ScoredPoint
 from estimate_rag.config import Settings
 from estimate_rag.embeddings.client import embed_texts
 from estimate_rag.rag.conversation import Turn, rewrite_question
+from estimate_rag.rag.translation import translate_question
 from estimate_rag.vectorstore.store import (
     get_chunk_texts,
     get_total_hours,
     list_summaries,
+    merge_groups,
+    merge_points,
     search_chunk_groups,
     search_guidelines,
 )
@@ -294,10 +297,20 @@ def answer_question(
     question = rewrite_question(
         question, history, llm=llm, model=settings.llm_chat_model
     )
-    [vector] = embed_texts(llm, settings.llm_embedding_model, [question])
+    translated = translate_question(question, llm=llm, model=settings.llm_chat_model)
+    texts = [question]
+    if translated.casefold() != question.casefold():
+        texts.append(translated)
+    vectors = embed_texts(llm, settings.llm_embedding_model, texts)
     collection = settings.qdrant_collection
-    groups = search_chunk_groups(
-        store, collection, vector, limit=limit, per_group=per_project
+    groups = merge_groups(
+        [
+            search_chunk_groups(
+                store, collection, vector, limit=limit, per_group=per_project
+            )
+            for vector in vectors
+        ],
+        limit,
     )
     if not groups:
         return Answer(
@@ -308,7 +321,9 @@ def answer_question(
         )
     guidelines = [
         hit
-        for hit in search_guidelines(store, collection, vector)
+        for hit in merge_points(
+            [search_guidelines(store, collection, vector) for vector in vectors], 3
+        )
         if hit.score >= settings.min_similarity
     ]
     if groups[0].hits[0].score < settings.min_similarity:
