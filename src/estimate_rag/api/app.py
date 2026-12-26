@@ -9,6 +9,8 @@ import openai
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.responses import Response
+from starlette.types import Scope
 
 from estimate_rag.config import get_settings
 from estimate_rag.embeddings.client import create_client
@@ -16,6 +18,15 @@ from estimate_rag.rag.answer import Answer, answer_question
 from estimate_rag.vectorstore.store import create_qdrant_client
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+
+
+class RevalidatedStaticFiles(StaticFiles):
+    """Pliki strony: przeglądarka przy każdym wejściu sprawdza, czy są aktualne."""
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
 
 
 class AskRequest(BaseModel):
@@ -67,6 +78,5 @@ def create_app() -> FastAPI:
                 status_code=502, detail=f"Błąd połączenia z modelem: {error}"
             ) from error
 
-    app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
-
+    app.mount("/", RevalidatedStaticFiles(directory=WEB_DIR, html=True), name="web")
     return app
