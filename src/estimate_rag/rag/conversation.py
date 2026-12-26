@@ -11,10 +11,13 @@ MAX_TURN_CHARS = 600  # longer messages are cut, the start is enough for context
 
 REWRITE_PROMPT = """\
 Dostajesz fragment rozmowy o wycenach projektów i nowe pytanie użytkownika. \
-Przepisz nowe pytanie tak, żeby było zrozumiałe bez rozmowy: uzupełnij pominięte \
-nazwy procesów, klientów i systemów na podstawie rozmowy. Gdy pytanie jest już \
-samodzielne, zwróć je bez zmian. Zwróć wyłącznie przepisane pytanie po polsku, \
-bez komentarza i bez cudzysłowów.
+Przepisz nowe pytanie tak, żeby było zrozumiałe bez rozmowy: uzupełnij tylko to, \
+co jest konieczne, czyli pominięte nazwy procesów, klientów i systemów. Nie \
+dodawaj szczegółów z poprzednich odpowiedzi (faz, kroków, liczb), jeśli nowe \
+pytanie o nie nie pyta. Gdy nowe pytanie zmienia wskazany wcześniej element \
+(np. inną wycenę, inny rynek, inną fazę), zastąp stary element nowym, a nie łącz \
+ich. Gdy pytanie jest już samodzielne, zwróć je bez zmian. Zwróć wyłącznie \
+przepisane pytanie po polsku, bez komentarza i bez cudzysłowów.
 """
 
 
