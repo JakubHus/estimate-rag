@@ -1,5 +1,6 @@
 """Odpowiadanie na pytania o wyceny na podstawie fragmentów z bazy Qdrant."""
 
+import json
 import re
 from collections.abc import Sequence
 
@@ -17,7 +18,7 @@ Jesteś asystentem, który pomaga pracownikom przygotowywać wyceny projektów \
 automatyzacji. Odpowiadasz wyłącznie na podstawie fragmentów wycen z sekcji \
 KONTEKST. Zasady:
 - Jeśli kontekst nie wystarcza do odpowiedzi, napisz o tym wprost i nie zgaduj.
-- Powołuj się na źródła w nawiasach kwadratowych, np. [1] albo [2].
+- W tekście powołuj się na źródła w nawiasach kwadratowych, np. [1] albo [2].
 - Podając liczby godzin, wskazuj, z której wyceny pochodzą. Nie wymyślaj liczb.
 - Przy pytaniach o czas pracy wypisz w osobnych liniach najbardziej podobne \
 wyceny z kontekstu (klient, proces, suma godzin, źródło), a potem osobno wyceny \
@@ -26,6 +27,12 @@ Przedział od najmniejszej do największej sumy podaj tylko wtedy, gdy masz co \
 najmniej dwie wyceny, a przy jednej podaj samą liczbę. Zaznacz, że to \
 orientacyjne porównanie, a nie wycena.
 - Odpowiadaj po polsku, zwięźle i konkretnie.
+Odpowiedz wyłącznie obiektem JSON (bez znaczników ``` i bez dodatkowego tekstu) \
+o dwóch polach:
+"odpowiedz": tekst odpowiedzi (możesz używać **pogrubień** i list z myślnikami),
+"wyceny": lista numerów wycen z KONTEKSTU, które faktycznie pasują do pytania \
+(podobne lub pokrewne) i na których opierasz odpowiedź. Gdy żadna nie pasuje, \
+a wymieniasz tylko najbliższe wyceny o innym procesie, wpisz pustą listę [].
 """
 
 NO_MATCH_TEXT = (
@@ -59,10 +66,30 @@ def strip_header(text: str) -> str:
     return " ".join(text.split("\n", 1)[-1].split())
 
 
-def filter_cited_sources(text: str, sources: Sequence[Source]) -> list[Source]:
-    """Zostawia tylko źródła, na które odpowiedź się powołuje (np. [1], [3])."""
-    cited = {int(number) for number in re.findall(r"\[(\d+)\]", text)}
-    return [source for source in sources if source.index in cited]
+def cited_numbers(text: str) -> set[int]:
+    """Zwraca numery źródeł wskazane w tekście w nawiasach kwadratowych."""
+    return {int(number) for number in re.findall(r"\[(\d+)\]", text)}
+
+
+def parse_reply(raw: str) -> tuple[str, set[int]]:
+    """Wyciąga z odpowiedzi modelu tekst i numery wycen, które pasują do pytania.
+
+    Gdy model nie zwrócił poprawnego JSON-a, używa całego tekstu i numerów [n].
+    """
+    start, end = raw.find("{"), raw.rfind("}")
+    if start != -1 and end > start:
+        try:
+            data = json.loads(raw[start : end + 1])
+            text = str(data["odpowiedz"]).strip()
+            return text, {int(number) for number in data.get("wyceny", [])}
+        except (ValueError, KeyError, TypeError, AttributeError):
+            pass
+    return raw, cited_numbers(raw)
+
+
+def select_sources(sources: Sequence[Source], numbers: set[int]) -> list[Source]:
+    """Zostawia tylko źródła o wskazanych numerach."""
+    return [source for source in sources if source.index in numbers]
 
 
 def build_sources(
@@ -146,6 +173,10 @@ def answer_question(
         model=settings.llm_chat_model, messages=messages
     )
     text = (response.choices[0].message.content or "").strip()
+    raw = (response.choices[0].message.content or "").strip()
+    text, numbers = parse_reply(raw)
     return Answer(
-        text=text, sources=filter_cited_sources(text, sources), related=sources
+        text=text,
+        sources=select_sources(sources, numbers),
+        related=sources,
     )
