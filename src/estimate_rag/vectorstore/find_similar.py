@@ -22,7 +22,7 @@ def format_group(rank: int, group: PointGroup, total_hours: float | None) -> str
     payload = best.payload or {}
     hours = f"{total_hours:g}" if total_hours is not None else "brak danych"
     lines = [
-        f"{rank}. [{best.score:.3f}] {payload['client']} — {payload['process_name']}",
+        f"{rank}. [{best.score:.3f}] {payload['client']} - {payload['process_name']}",
         f"   plik: {payload['source_file']} | suma godzin: {hours}",
     ]
     for hit in group.hits:

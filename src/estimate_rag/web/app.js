@@ -35,7 +35,7 @@ function renderRange(cited) {
   const value =
     range.min === range.max
       ? `${range.min} h`
-      : `${range.min}–${range.max} h`;
+      : `${range.min}-${range.max} h`;
     const plural =
     range.count === 1 ? "wyceny wskazanej" : "wycen wskazanych";
   rangeBox.innerHTML =
@@ -54,7 +54,7 @@ function renderRelated(related, sources) {
     li.className = cited.has(item.source_file) ? "cited" : "dim";
     li.innerHTML =
       `<div class="related-main"><strong>${escapeHtml(item.client)}</strong>` +
-      ` — ${escapeHtml(item.process_name)}</div>` +
+      ` - ${escapeHtml(item.process_name)}</div>` +
       `<div class="related-meta"><span>${escapeHtml(formatHours(item.total_hours))}</span>` +
       `<span>podobieństwo ${item.score.toFixed(2)}</span></div>`;
     relatedList.appendChild(li);
@@ -68,7 +68,7 @@ function renderSources(sources) {
     const li = document.createElement("li");
     li.innerHTML =
       `<div><strong>[${source.index}] ${escapeHtml(source.client)}</strong>` +
-      ` — ${escapeHtml(source.process_name)}</div>` +
+      ` - ${escapeHtml(source.process_name)}</div>` +
       `<div class="related-meta"><span>${escapeHtml(source.source_file)}</span>` +
       `<span>${escapeHtml(formatHours(source.total_hours))}</span></div>` +
       `<div class="locations">${source.locations.map(escapeHtml).join(" · ")}</div>`;

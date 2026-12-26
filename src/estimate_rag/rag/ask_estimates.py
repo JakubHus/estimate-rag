@@ -22,7 +22,7 @@ def format_answer(answer: Answer) -> str:
         lines.append("\nŹródła:")
         for source in answer.sources:
             lines.append(
-                f"[{source.index}] {source.client} — {source.process_name} "
+                f"[{source.index}] {source.client} - {source.process_name} "
                 f"({format_hours(source.total_hours)}) | {source.source_file}"
             )
             lines.extend(f"    {place}" for place in source.locations)
@@ -30,7 +30,7 @@ def format_answer(answer: Answer) -> str:
         lines.append("\nPodobne wyceny (z bazy, niezależnie od odpowiedzi modelu):")
         for source in answer.related:
             lines.append(
-                f"  [{source.score:.3f}] {source.client} — "
+                f"  [{source.score:.3f}] {source.client} - "
                 f"{source.process_name}: {format_hours(source.total_hours)}"
             )
     return "\n".join(lines)
