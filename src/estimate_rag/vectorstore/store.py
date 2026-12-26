@@ -19,6 +19,8 @@ from qdrant_client.models import (
 from estimate_rag.config import Settings
 from estimate_rag.models import EmbeddedChunk
 
+GUIDELINE = "guideline"
+
 
 def create_qdrant_client(settings: Settings) -> QdrantClient:
     """Tworzy klienta: serwer (gdy podano QDRANT_URL) albo baza lokalna na dysku."""
@@ -67,15 +69,18 @@ def upsert_chunks(
         client.upsert(collection_name=collection, points=points)
 
 
-def _to_filter(filters: dict[str, str] | None) -> Filter | None:
-    """Zamienia słownik pole -> wartość na filtr Qdrant (wszystkie warunki naraz)."""
-    if not filters:
-        return None
+def _to_filter(filters: dict[str, str] | None) -> Filter:
+    """Zamienia słownik pole -> wartość na filtr Qdrant (wszystkie warunki naraz).
+
+    Zawsze pomija chunki wytycznych szablonu, bo nie są częścią żadnej wyceny.
+    """
+    must = [
+        FieldCondition(key=key, match=MatchValue(value=value))
+        for key, value in (filters or {}).items()
+    ]
     return Filter(
-        must=[
-            FieldCondition(key=key, match=MatchValue(value=value))
-            for key, value in filters.items()
-        ]
+        must=must or None,
+        must_not=[FieldCondition(key="chunk_type", match=MatchValue(value=GUIDELINE))],
     )
 
 
@@ -194,3 +199,19 @@ def list_summaries(client: QdrantClient, collection: str) -> list[dict[str, Any]
         payloads.extend(record.payload for record in records if record.payload)
         if offset is None:
             return sorted(payloads, key=lambda payload: payload["source_file"])
+
+
+def search_guidelines(
+    client: QdrantClient, collection: str, vector: Sequence[float], *, limit: int = 3
+) -> list[ScoredPoint]:
+    """Zwraca wytyczne szablonu najbliższe wektorowi."""
+    response = client.query_points(
+        collection_name=collection,
+        query=list(vector),
+        query_filter=Filter(
+            must=[FieldCondition(key="chunk_type", match=MatchValue(value=GUIDELINE))]
+        ),
+        limit=limit,
+        with_payload=True,
+    )
+    return response.points
