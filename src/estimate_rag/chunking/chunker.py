@@ -34,7 +34,9 @@ class TextLabels:
     comment: str
     summary: str
     total: str
+    steps_count: str
     by_phase: str
+    longest: str
 
 
 LABELS: dict[Language, TextLabels] = {
@@ -48,7 +50,9 @@ LABELS: dict[Language, TextLabels] = {
         comment="Komentarz",
         summary="Podsumowanie wyceny",
         total="Łącznie godzin",
+        steps_count="Liczba kroków",
         by_phase="Godziny wg faz",
+        longest="Najdłuższe kroki",
     ),
     Language.ENG: TextLabels(
         process="Estimate of process",
@@ -60,9 +64,14 @@ LABELS: dict[Language, TextLabels] = {
         comment="Comment",
         summary="Estimate summary",
         total="Total hours",
+        steps_count="Number of steps",
         by_phase="Hours by phase",
+        longest="Longest steps",
     ),
 }
+
+
+LONGEST_STEPS = 3
 
 
 def make_chunk_id(source_file: str, chunk_type: ChunkType, key: str) -> str:
@@ -129,10 +138,17 @@ def build_summary_chunk(estimate: Estimate) -> Chunk:
             hours_by_phase.get(step.phase, 0) + step.total_hours
         )
     phases = "; ".join(f"{phase}: {hours:g}" for phase, hours in hours_by_phase.items())
+    longest = sorted(estimate.steps, key=lambda step: -step.total_hours)[:LONGEST_STEPS]
+    longest_text = "; ".join(
+        f"{labels.step} {step.number} {step.name} ({step.total_hours:g})"
+        for step in longest
+    )
     text = (
         f"{labels.summary}: {one_pager.process_name} ({one_pager.client})\n"
         f"{labels.total}: {estimate.total_hours:g}\n"
-        f"{labels.by_phase}: {phases}"
+        f"{labels.steps_count}: {len(estimate.steps)}\n"
+        f"{labels.by_phase}: {phases}\n"
+        f"{labels.longest}: {longest_text}"
     )
     return Chunk(
         chunk_id=make_chunk_id(estimate.source_file, ChunkType.SUMMARY, "summary"),
