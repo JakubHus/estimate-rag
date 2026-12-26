@@ -1,6 +1,7 @@
 """Warstwa dostępu do bazy wektorowej Qdrant."""
 
 from collections.abc import Sequence
+from typing import Any
 
 from qdrant_client import QdrantClient
 from qdrant_client.models import (
@@ -172,3 +173,24 @@ def get_chunk_texts(
         per_file = texts.setdefault(payload["source_file"], {})
         per_file[payload["chunk_type"]] = payload["text"]
     return texts
+
+
+def list_summaries(client: QdrantClient, collection: str) -> list[dict[str, Any]]:
+    """Zwraca dane chunków podsumowania wszystkich wycen w kolekcji."""
+    payloads: list[dict[str, Any]] = []
+    offset = None
+    while True:
+        records, offset = client.scroll(
+            collection_name=collection,
+            scroll_filter=Filter(
+                must=[
+                    FieldCondition(key="chunk_type", match=MatchValue(value="summary"))
+                ]
+            ),
+            limit=100,
+            offset=offset,
+            with_payload=True,
+        )
+        payloads.extend(record.payload for record in records if record.payload)
+        if offset is None:
+            return sorted(payloads, key=lambda payload: payload["source_file"])
