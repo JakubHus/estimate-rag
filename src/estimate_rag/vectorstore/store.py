@@ -215,3 +215,30 @@ def search_guidelines(
         with_payload=True,
     )
     return response.points
+
+
+def merge_groups(
+    group_lists: Sequence[Sequence[PointGroup]], limit: int
+) -> list[PointGroup]:
+    """Łączy wyniki kilku zapytań: dla każdej wyceny zostaje lepsza grupa."""
+    best: dict[str, PointGroup] = {}
+    for groups in group_lists:
+        for group in groups:
+            key = str(group.id)
+            if key not in best or group.hits[0].score > best[key].hits[0].score:
+                best[key] = group
+    ranked = sorted(best.values(), key=lambda g: g.hits[0].score, reverse=True)
+    return ranked[:limit]
+
+
+def merge_points(
+    point_lists: Sequence[Sequence[ScoredPoint]], limit: int
+) -> list[ScoredPoint]:
+    """Łączy wyniki kilku zapytań: dla każdego punktu zostaje lepszy wynik."""
+    best: dict[str, ScoredPoint] = {}
+    for points in point_lists:
+        for point in points:
+            key = str(point.id)
+            if key not in best or point.score > best[key].score:
+                best[key] = point
+    return sorted(best.values(), key=lambda p: p.score, reverse=True)[:limit]
