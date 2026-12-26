@@ -12,6 +12,7 @@ mogła je zacytować.
 
 import argparse
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -72,6 +73,15 @@ LABELS: dict[Language, TextLabels] = {
 
 
 LONGEST_STEPS = 3
+MAX_LISTED_STEPS = 3
+TEMPLATE_SOURCE = "szablon-wyceny"
+COLUMNS_NOTE = (
+    "Układ arkusza wyceny: w wierszu każdego kroku kolumna D zawiera godziny "
+    "bazowe, kolumna E godziny dodatkowe, a kolumna F sumę godzin kroku, czyli D "
+    "plus E (przy krokach komponentów w fazie Development dodatkowo z buforem 15%, "
+    "zaokrąglonym w górę). Kolumna G to komentarz autora wyceny, a kolumna I "
+    "wytyczne szablonu (jak liczyć godziny)."
+)
 
 
 def make_chunk_id(source_file: str, chunk_type: ChunkType, key: str) -> str:
@@ -164,6 +174,47 @@ def build_summary_chunk(estimate: Estimate) -> Chunk:
     )
 
 
+def build_guideline_chunks(estimates: Sequence[Estimate]) -> list[Chunk]:
+    """Buduje chunki z wytycznych szablonu (kolumna I): jeden na unikalną treść.
+
+    Te same wytyczne powtarzają się w każdej wycenie, więc trafiają do bazy raz.
+    """
+    found: dict[str, tuple[set[str], set[str]]] = {}
+    for estimate in estimates:
+        for step in estimate.steps:
+            text = step.guideline.strip()
+            if text:
+                names, phases = found.setdefault(text, (set(), set()))
+                names.add(step.name)
+                phases.add(step.phase)
+    texts = {"columns": COLUMNS_NOTE}
+    for guideline, (names, phases) in found.items():
+        target = (
+            f"kroku: {' / '.join(sorted(names))}"
+            if len(names) <= MAX_LISTED_STEPS
+            else "wielu kroków tej samej fazy"
+        )
+        texts[guideline] = (
+            f"Wytyczna szablonu wyceny dla {target} (faza: "
+            f"{' / '.join(sorted(phases))}).\n"
+            f"Treść wytycznej (oryginał): {guideline}"
+        )
+    return [
+        Chunk(
+            chunk_id=make_chunk_id(TEMPLATE_SOURCE, ChunkType.GUIDELINE, key),
+            chunk_type=ChunkType.GUIDELINE,
+            text=text,
+            source_file=TEMPLATE_SOURCE,
+            sheet="Wycena",
+            row=None,
+            client="",
+            process_name="",
+            language=Language.PL,
+        )
+        for key, text in texts.items()
+    ]
+
+
 def chunk_estimate(estimate: Estimate) -> list[Chunk]:
     """Dzieli jedną wycenę na chunki: opis, kroki i podsumowanie."""
     return [
@@ -192,9 +243,12 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     chunks: list[Chunk] = []
+    estimates: list[Estimate] = []
     for path in sorted(args.input_dir.glob("*.json")):
         estimate = Estimate.model_validate_json(path.read_text(encoding="utf-8"))
+        estimates.append(estimate)
         chunks.extend(chunk_estimate(estimate))
+    chunks.extend(build_guideline_chunks(estimates))
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("w", encoding="utf-8") as file:
