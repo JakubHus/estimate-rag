@@ -12,6 +12,7 @@ from qdrant_client.models import PointGroup
 
 from estimate_rag.config import Settings
 from estimate_rag.embeddings.client import embed_texts
+from estimate_rag.rag.conversation import Turn, rewrite_question
 from estimate_rag.vectorstore.store import (
     get_chunk_texts,
     get_total_hours,
@@ -87,6 +88,7 @@ class Answer(BaseModel):
     text: str
     sources: list[Source]
     related: list[Source]
+    standalone_question: str = ""
 
 
 def strip_header(text: str) -> str:
@@ -240,10 +242,14 @@ def answer_question(
     settings: Settings,
     llm: OpenAI,
     store: QdrantClient,
+    history: Sequence[Turn] = (),
     limit: int = 4,
     per_project: int = 3,
 ) -> Answer:
     """Odpowiada na pytanie: szuka podobnych wycen i pyta o odpowiedź model."""
+    question = rewrite_question(
+        question, history, llm=llm, model=settings.llm_chat_model
+    )
     [vector] = embed_texts(llm, settings.llm_embedding_model, [question])
     collection = settings.qdrant_collection
     groups = search_chunk_groups(
@@ -254,9 +260,12 @@ def answer_question(
             text="Nie znalazłem żadnych wycen. Sprawdź, czy uruchomiono index-chunks.",
             sources=[],
             related=[],
+            standalone_question=question,
         )
     if groups[0].hits[0].score < settings.min_similarity:
-        return Answer(text=NO_MATCH_TEXT, sources=[], related=[])
+        return Answer(
+            text=NO_MATCH_TEXT, sources=[], related=[], standalone_question=question
+        )
     totals = get_total_hours(store, collection, [str(group.id) for group in groups])
     sources = build_sources(groups, totals)
     details = get_chunk_texts(
@@ -285,4 +294,5 @@ def answer_question(
         text=text,
         sources=select_sources(everything, numbers),
         related=sources,
+        standalone_question=question,
     )
