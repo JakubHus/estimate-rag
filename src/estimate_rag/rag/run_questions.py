@@ -23,7 +23,7 @@ def format_entry(number: int, question: str, answer: Answer) -> str:
     lines = [f"## {number}. {question}", "", answer.text, ""]
     if answer.sources:
         hours = [s.total_hours for s in answer.sources if s.total_hours is not None]
-        if hours:
+        if hours and answer.show_hours:
             lines.append(f"**Przedział:** {min(hours):g}-{max(hours):g} h")
         lines.append("**Źródła:**")
         for source in answer.sources:
