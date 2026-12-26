@@ -15,6 +15,7 @@ from starlette.types import Scope
 from estimate_rag.config import get_settings
 from estimate_rag.embeddings.client import create_client
 from estimate_rag.rag.answer import Answer, answer_question
+from estimate_rag.rag.conversation import Turn
 from estimate_rag.vectorstore.store import create_qdrant_client
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
@@ -33,6 +34,7 @@ class AskRequest(BaseModel):
     """Pytanie użytkownika wysyłane z interfejsu."""
 
     question: str = Field(min_length=3, max_length=1000)
+    history: list[Turn] = Field(default_factory=list, max_length=20)
 
 
 @asynccontextmanager
@@ -69,6 +71,7 @@ def create_app() -> FastAPI:
             with state.lock:
                 return answer_question(
                     payload.question,
+                    history=payload.history,
                     settings=state.settings,
                     llm=state.llm,
                     store=state.store,
