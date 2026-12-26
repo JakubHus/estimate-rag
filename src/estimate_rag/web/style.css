@@ -98,6 +98,7 @@ textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
   padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px;
 }
 .related li.dim { opacity: 0.55; }
+.related li.cited { border-color: var(--accent); }
 .related-meta {
   display: flex; gap: 16px; flex-wrap: wrap;
   font-size: 0.85rem; color: var(--muted);

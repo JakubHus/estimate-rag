@@ -26,8 +26,8 @@ function showStatus(message, isError) {
   statusBox.hidden = !message;
 }
 
-function renderRange(related) {
-  const range = hoursRange(related);
+function renderRange(cited) {
+  const range = hoursRange(cited);
   if (!range) {
     rangeBox.hidden = true;
     return;
@@ -36,21 +36,22 @@ function renderRange(related) {
     range.min === range.max
       ? `${range.min} h`
       : `${range.min}–${range.max} h`;
-  const plural = range.count === 1 ? "podobnej wyceny" : "podobnych wycen";
+    const plural =
+    range.count === 1 ? "wyceny wskazanej" : "wycen wskazanych";
   rangeBox.innerHTML =
     `<span class="range-label">Orientacyjny przedział godzin</span>` +
     `<span class="range-value">${escapeHtml(value)}</span>` +
-    `<span class="range-note">na podstawie ${range.count} ${plural}, ` +
+    `<span class="range-note">na podstawie ${range.count} ${plural} w odpowiedzi, ` +
     `to porównanie, a nie nowa wycena</span>`;
   rangeBox.hidden = false;
 }
 
-function renderRelated(related) {
+function renderRelated(related, sources) {
   relatedList.replaceChildren();
-  const close = new Set(similarEstimates(related));
+  const cited = new Set(sources.map((source) => source.source_file));
   for (const item of related) {
     const li = document.createElement("li");
-    if (!close.has(item)) li.className = "dim";
+    li.className = cited.has(item.source_file) ? "cited" : "dim";
     li.innerHTML =
       `<div class="related-main"><strong>${escapeHtml(item.client)}</strong>` +
       ` — ${escapeHtml(item.process_name)}</div>` +
@@ -97,9 +98,9 @@ async function ask(question) {
     }
     const data = await response.json();
     showStatus("", false);
-    renderRange(data.related);
+        renderRange(data.sources);
     answerBox.innerHTML = renderMarkdown(data.text);
-    renderRelated(data.related);
+    renderRelated(data.related, data.sources);
     renderSources(data.sources);
   } catch (error) {
     showStatus(error.message || "Nie udało się połączyć z serwerem.", true);

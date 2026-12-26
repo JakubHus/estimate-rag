@@ -31,18 +31,9 @@ function renderMarkdown(text) {
   return html.join("");
 }
 
-/** Marks estimates close to the best match; only those feed the hours range. */
-const SIMILARITY_WINDOW = 0.08;
-
-function similarEstimates(related) {
-  if (related.length === 0) return [];
-  const best = Math.max(...related.map((item) => item.score));
-  return related.filter((item) => best - item.score <= SIMILARITY_WINDOW);
-}
-
-/** Returns {min, max, count} for the hours of similar estimates, or null. */
-function hoursRange(related) {
-  const hours = similarEstimates(related)
+/** Returns {min, max, count} for the hours of the given estimates, or null. */
+function hoursRange(estimates) {
+  const hours = estimates
     .map((item) => item.total_hours)
     .filter((value) => value !== null && value !== undefined);
   if (hours.length === 0) return null;
@@ -50,5 +41,5 @@ function hoursRange(related) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { escapeHtml, renderMarkdown, similarEstimates, hoursRange };
+  module.exports = { escapeHtml, renderMarkdown, hoursRange };
 }
