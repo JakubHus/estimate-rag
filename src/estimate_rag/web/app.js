@@ -15,6 +15,13 @@ const relatedSection = document.getElementById("related-section");
 const relatedList = document.getElementById("related");
 const sourcesSection = document.getElementById("sources-section");
 const sourcesList = document.getElementById("sources");
+const understoodBox = document.getElementById("understood");
+const conversationBar = document.getElementById("conversation");
+const conversationInfo = document.getElementById("conversation-info");
+const newChatButton = document.getElementById("new-chat");
+
+const MAX_HISTORY = 6; // latest messages sent to the server for follow-up questions
+let history = [];
 
 function formatHours(value) {
   return value === null || value === undefined ? "brak danych" : `${value} h`;
@@ -77,10 +84,31 @@ function renderSources(sources) {
   sourcesSection.hidden = sources.length === 0;
 }
 
+function questionWord(count) {
+  if (count === 1) return "pytanie";
+  const last = count % 10;
+  const tens = count % 100;
+  return last >= 2 && last <= 4 && (tens < 12 || tens > 14) ? "pytania" : "pytań";
+}
+
+function updateConversationBar() {
+  const count = history.filter((turn) => turn.role === "user").length;
+  conversationBar.hidden = count === 0;
+  conversationInfo.textContent = `Rozmowa trwa: ${count} ${questionWord(count)}`;
+}
+
+function showUnderstood(question, standalone) {
+  const changed = Boolean(standalone) && standalone.trim() !== question.trim();
+  understoodBox.textContent = changed ? `Rozumiem pytanie jako: ${standalone}` : "";
+  understoodBox.hidden = !changed;
+}
+
 async function ask(question) {
   submitButton.disabled = true;
+  newChatButton.disabled = true;
   resultBox.hidden = false;
   showStatus("Szukam podobnych wycen i przygotowuję odpowiedź…", false);
+  understoodBox.hidden = true;
   rangeBox.hidden = true;
   answerBox.replaceChildren();
   relatedSection.hidden = true;
@@ -89,7 +117,7 @@ async function ask(question) {
     const response = await fetch("/api/ask", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question }),
+      body: JSON.stringify({ question, history: history.slice(-MAX_HISTORY) }),
     });
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
@@ -98,16 +126,32 @@ async function ask(question) {
     }
     const data = await response.json();
     showStatus("", false);
-        renderRange(data.sources);
+    showUnderstood(question, data.standalone_question);
+    renderRange(data.sources);
     answerBox.innerHTML = renderMarkdown(data.text);
     renderRelated(data.related, data.sources);
     renderSources(data.sources);
+    history.push(
+      { role: "user", text: question },
+      { role: "assistant", text: data.text.slice(0, 4000) },
+    );
+    updateConversationBar();
+    questionInput.value = "";
   } catch (error) {
     showStatus(error.message || "Nie udało się połączyć z serwerem.", true);
   } finally {
     submitButton.disabled = false;
+    newChatButton.disabled = false;
   }
 }
+
+newChatButton.addEventListener("click", () => {
+  history = [];
+  updateConversationBar();
+  resultBox.hidden = true;
+  questionInput.value = "";
+  questionInput.focus();
+});
 
 form.addEventListener("submit", (event) => {
   event.preventDefault();
